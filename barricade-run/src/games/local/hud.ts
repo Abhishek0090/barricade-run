@@ -282,7 +282,7 @@ function menu(ctx: Ctx, v: View, g: LocalGame) {
   });
   const hy = y + h - 58;
   txt(ctx, "Stop at the 12-car marker • Obey signals and speed boards • Keep time", v.w / 2, hy, small ? 10 : 12, "#e6e6e6", "center", 700, w - 24);
-  txt(ctx, small ? "BRAKE ▼ switches • POWER ▲ starts the duty" : "SPACE to start  •  ← → switch  •  ↑ ↓ notch  •  H horn  •  C view", v.w / 2, hy + 24, small ? 11 : 12, "#ffd447", "center", 800, w - 24);
+  txt(ctx, small ? "BRAKE ▼ switches • POWER ▲ starts the duty" : "ENTER or SPACE to start  •  ← → switch  •  ↑ ↓ notch  •  H horn  •  C view", v.w / 2, hy + 24, small ? 11 : 12, "#ffd447", "center", 800, w - 24);
 }
 
 function report(ctx: Ctx, v: View, g: LocalGame) {
@@ -303,7 +303,7 @@ function report(ctx: Ctx, v: View, g: LocalGame) {
   txt(ctx, r.grade, x + w - 46, y + 47, 26, gradeColor, "center", 900);
   r.lines.forEach((l, i) => txt(ctx, l, x + 20, y + 84 + i * 30, 13, i === 3 ? "#ffd447" : "#ffffff", "left", 700, w - 40));
   const back = g.up ? "Kalyan" : "CSMT";
-  if (g.phaseT > 1.5) txt(ctx, `Press SPACE (or POWER) for the return duty to ${back}`, v.w / 2, y + h - 22, 12, "#7ee0d2", "center", 800, w - 24);
+  if (g.phaseT > 1.5) txt(ctx, `Press ENTER or SPACE (or POWER) for the return duty to ${back}`, v.w / 2, y + h - 22, 12, "#7ee0d2", "center", 800, w - 24);
 }
 
 /** HUD over the 3D view: next halt, route, clock, speedometer, notches, signal and stop assist. */
@@ -399,7 +399,7 @@ export function drawLocalHud(ctx: Ctx, v: View, g: LocalGame, clock: number) {
     card(ctx, dx, dy, dw, 50, 12);
     if (g.guardReady) {
       txt(ctx, "GUARD: READY ✓", v.w / 2, dy + 17, 15, "#4cd964", "center", 900);
-      txt(ctx, small ? "Tap POWER ▲ to depart" : "Press SPACE (or ↑) to depart", v.w / 2, dy + 36, 11, "#ffffff", "center", 700);
+      txt(ctx, small ? "Tap POWER ▲ to depart" : "Press ENTER or SPACE (or ↑) to depart", v.w / 2, dy + 36, 11, "#ffffff", "center", 700);
     } else {
       txt(ctx, g.doors ? "BOARDING • चढा / उतरा" : "WAIT FOR THE BELL", v.w / 2, dy + 17, 14, "#ffd447", "center", 900);
       txt(ctx, `${Math.max(0, Math.ceil(g.dwellT))} s • keep the brakes on`, v.w / 2, dy + 36, 11, "#ffffff", "center", 700);

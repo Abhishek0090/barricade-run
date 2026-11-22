@@ -45,3 +45,8 @@ next-env.d.ts
 
 # moved-aside files from sync-barricade-run.mjs
 /.sync-backup/
+
+# YouTube Playables bundles (npm run playables)
+/playables/
+# CrazyGames bundles (npm run crazygames)
+/crazygames/

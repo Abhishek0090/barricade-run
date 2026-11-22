@@ -27,6 +27,15 @@ export class Sfx {
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : 0.5, this.ctx.currentTime, 0.02);
   }
 
+  /** Stops all output while the host has paused the game; resume() picks up again. */
+  suspend() {
+    if (this.ctx && this.ctx.state === "running") void this.ctx.suspend();
+  }
+
+  resume() {
+    if (this.ctx && this.ctx.state === "suspended") void this.ctx.resume();
+  }
+
   private tone(type: OscillatorType, from: number, to: number, duration: number, volume = 0.3, delay = 0) {
     if (!this.ctx || !this.master || this.muted) return;
     const t = this.ctx.currentTime + delay;

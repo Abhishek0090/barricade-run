@@ -1,0 +1,113 @@
+// Builds one self-contained bundle per game for a games platform:
+//   npm run playables   -> playables/<id>/ and playables/<id>.zip   (YouTube Playables)
+//   npm run crazygames  -> crazygames/<id>/ and crazygames/<id>.zip (CrazyGames HTML5 SDK v3)
+// Each folder holds index.html, game.js and game.css. Add game ids to build only some: ... -- local dangal
+//
+// CrazyGames: SDK <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"> before the game; the
+// platform layer (src/platform/host.ts) calls init, loading, gameplay, data and ad APIs.
+//
+// Playables rules this follows (developers.google.com/youtube/gaming/playables/certification):
+// - SDK <script src="https://www.youtube.com/game_api/v1"> in index.html before any game code;
+// - one single-page app with relative paths only and no other external requests
+//   (no service worker, no web fonts, no analytics);
+// - minified but not obfuscated; no eval;
+// - initial bundle under 30 MiB and each file under 30 MiB.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { build } from "esbuild";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const args = process.argv.slice(2);
+const pi = args.indexOf("--platform");
+const PLATFORM = pi >= 0 ? args[pi + 1] : "playables";
+if (pi >= 0) args.splice(pi, 2);
+const TARGETS = {
+  playables: { flag: "./src/platform/playables-flag", sdk: "https://www.youtube.com/game_api/v1" },
+  crazygames: { flag: "./src/platform/crazygames-flag", sdk: "https://sdk.crazygames.com/crazygames-sdk-v3.js" },
+};
+const target = TARGETS[PLATFORM];
+if (!target) throw new Error(`Unknown platform "${PLATFORM}": use playables or crazygames`);
+const out = join(root, PLATFORM);
+
+const GAMES = [
+  { id: "run", def: "runnerDef", file: "runner", title: "Barricade Run" },
+  { id: "drive", def: "driveDef", file: "drive", title: "Barricade Drive" },
+  { id: "rail", def: "railDef", file: "rail", title: "Rail Roko" },
+  { id: "dangal", def: "dangalDef", file: "dangal", title: "Slam Night" },
+  { id: "local", def: "localDef", file: "local", title: "Mumbai Local" },
+];
+const only = args;
+
+rmSync(out, { recursive: true, force: true });
+mkdirSync(out, { recursive: true });
+
+const MiB = 1024 * 1024;
+for (const g of GAMES.filter((x) => only.length === 0 || only.includes(x.id))) {
+  const dir = join(out, g.id);
+  mkdirSync(dir, { recursive: true });
+  // The flag import comes first so the platform build flag is set before the shell module runs.
+  const entry = `
+import "${target.flag}";
+import "./src/app/globals.css";
+import { createRoot } from "react-dom/client";
+import { GameShell } from "./src/components/game-shell";
+import { ${g.def} } from "./src/games/${g.file}/def";
+createRoot(document.getElementById("root")).render(<GameShell def={${g.def}} />);
+`;
+  await build({
+    stdin: { contents: entry, loader: "tsx", resolveDir: root, sourcefile: `${PLATFORM}-${g.id}.tsx` },
+    bundle: true,
+    // One file: the 3D scene's dynamic import is inlined instead of being a separate chunk.
+    splitting: false,
+    format: "iife",
+    target: ["es2020"],
+    jsx: "automatic",
+    minify: true,
+    legalComments: "none",
+    outfile: join(dir, "game.js"),
+    define: { "process.env.NODE_ENV": '"production"' },
+    alias: { "next/link": join(root, "src/platform/link-shim.tsx") },
+    loader: { ".png": "dataurl" },
+    logLevel: "warning",
+  });
+  writeFileSync(
+    join(dir, "index.html"),
+    `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${g.title}</title>
+<script src="${target.sdk}"></script>
+<link rel="stylesheet" href="game.css">
+<style>html,body,#root{margin:0;height:100%;overflow:hidden;background:#0b0618}</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="game.js"></script>
+</body>
+</html>
+`,
+  );
+  // Sizes against the Playables limits.
+  let total = 0;
+  for (const f of ["index.html", "game.js", "game.css"]) {
+    const p = join(dir, f);
+    if (!existsSync(p)) continue;
+    const size = statSync(p).size;
+    total += size;
+    if (size > 30 * MiB) throw new Error(`${g.id}/${f} is over the 30 MiB per-file limit`);
+  }
+  // Zip for upload (Windows 10+ and macOS ship bsdtar, which writes zip with -a).
+  const zip = join(out, `${g.id}.zip`);
+  try {
+    const tar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+    execFileSync(tar, ["-a", "-c", "-f", zip, "-C", dir, "index.html", "game.js", "game.css"], { stdio: "ignore" });
+  } catch {
+    // No zip-capable tar: upload the folder's files instead.
+  }
+  console.log(`${g.id.padEnd(7)} ${(total / 1024).toFixed(0).padStart(6)} KiB  ->  ${PLATFORM}/${g.id}/${existsSync(zip) ? `  (zip: ${PLATFORM}/${g.id}.zip)` : ""}`);
+}

@@ -10,7 +10,7 @@ import { gzipSync } from "node:zlib";
 
 const ROOT = process.cwd();
 const OUT_DIR = join(ROOT, "barricade-run-share");
-const SKIP_DIRS = new Set(["node_modules", ".next", "out", ".git", "barricade-run-share", ".sync-backup", ".vercel"]);
+const SKIP_DIRS = new Set(["node_modules", ".next", "out", ".git", "barricade-run-share", ".sync-backup", ".vercel", "playables", "crazygames"]);
 const SKIP_FILES = [/\.tsbuildinfo$/, /^next-env\.d\.ts$/, /^\.env(?!\.example)/, /\.log$/];
 const BINARY = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff", ".woff2"]);
 /** Files from older versions to delete when updating. Add paths here when you remove or rename a file. */

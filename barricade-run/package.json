@@ -10,10 +10,12 @@
     "start": "npx serve@latest out",
     "lint": "eslint",
     "icons": "node scripts/generate-icons.mjs",
-    "share": "node scripts/make-share.mjs"
+    "share": "node scripts/make-share.mjs",
+    "playables": "node scripts/build-playables.mjs",
+    "crazygames": "node scripts/build-playables.mjs --platform crazygames"
   },
   "dependencies": {
-    "next": "^16.4.3",
+    "next": "16.4.6",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "three": "0.181.0"
@@ -23,8 +25,9 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/three": "0.181.0",
+    "esbuild": "0.25.10",
     "eslint": "^9",
-    "eslint-config-next": "16.3.7",
+    "eslint-config-next": "16.4.6",
     "typescript": "^5"
   }
 }

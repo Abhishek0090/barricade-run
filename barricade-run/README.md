@@ -55,6 +55,37 @@ If `npm run dev` shows empty thumbnails and Play does nothing, check the browser
 `node_modules/next`. Disable the extension for this workspace, run `npm install next --force`, delete
 `.next` and start the dev server again.
 
+## Games platforms and ads
+
+Each game also builds as a self-contained bundle (`index.html`, `game.js`, `game.css`, about 0.8 MiB) for a
+games platform. The website build is unchanged and shows no ads.
+
+| Command | Output | Platform |
+| --- | --- | --- |
+| `npm run playables` | `playables/<game>/` and `playables/<game>.zip` | YouTube Playables (upload in the Developer Portal) |
+| `npm run crazygames` | `crazygames/<game>/` and `crazygames/<game>.zip` | CrazyGames (upload in the developer portal) |
+
+Add game ids to build only some, for example `npm run crazygames -- local dangal`.
+
+`src/platform/host.ts` is the only place that talks to a platform SDK:
+
+- **Lifecycle:** YouTube `firstFrameReady` / `gameReady`; CrazyGames `init`, `loadingStart` / `loadingStop`, and
+  `gameplayStart` / `gameplayStop` whenever play starts or stops (menus, pause, crash, game over).
+- **Saves:** best scores and settings go to YouTube `saveData` or the CrazyGames data module instead of localStorage.
+- **Pause:** YouTube `onPause` / `onResume` stop the loop, sound and speech completely; elsewhere a hidden tab pauses.
+- **Sound:** follows the YouTube mute setting (the in-game mute button is hidden there); the game is silent while an ad plays.
+- **Scores:** a new best is sent to the YouTube score display and triggers CrazyGames `happytime`.
+- **No links out and no install prompt** in either bundle; Esc is never `preventDefault`ed on YouTube.
+
+Ads, only where the platform has monetization turned on:
+
+- **Rewarded, opt-in:** when you crash with no lifelines left, the crash screen offers "Watch an ad for an extra
+  life" next to "Give up". One per run; the decision timer stops while the ad plays.
+- **Interstitial / midgame:** on game over, never on the first one of a session and at most every 90 seconds.
+
+Test with each platform's own tools before submitting: the YouTube SDK does nothing when opened locally, and the
+CrazyGames QA tool runs the SDK in test mode.
+
 ## Controls
 
 | Action | Laptop / PC | Phone / tablet |

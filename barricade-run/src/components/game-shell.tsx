@@ -8,6 +8,21 @@ import { AUTHOR, LIFELINE_DECISION_TIME, MAX_LIFELINES } from "@/games/shared/co
 import type { View } from "@/games/shared/scene";
 import type { Action, ArcadeGame, GameDef, Meter, Scene3D, Speech } from "@/games/shared/types";
 import { mutedPref } from "@/lib/stored";
+import {
+  firstFrameReady,
+  gameReady,
+  hostAudioEnabled,
+  maybeShowInterstitial,
+  onHostAudioChange,
+  onHostPause,
+  PLATFORM_BUILD,
+  PLAYABLES_BUILD,
+  reportBest,
+  rewardedAdsAvailable,
+  saveLoaded,
+  setGameplay,
+  showRewardedAd,
+} from "@/platform/host";
 
 import { useInstallPrompt, useIosInstallHint } from "./pwa";
 
@@ -32,8 +47,13 @@ interface Result {
 const SWIPE_PX = 30;
 
 /** Reads announcements aloud with the device's voices: Marathi, Hindi and English (Indian) where available. */
+/** Muted by the player (website only) or by the host (YouTube mute). */
+function soundOff() {
+  return (!PLAYABLES_BUILD && mutedPref.get() === 1) || !hostAudioEnabled();
+}
+
 function speak(lines: Speech[]) {
-  if (typeof window === "undefined" || !window.speechSynthesis || mutedPref.get() === 1) return;
+  if (typeof window === "undefined" || !window.speechSynthesis || soundOff()) return;
   const synth = window.speechSynthesis;
   const voices = synth.getVoices();
   synth.cancel();
@@ -102,6 +122,10 @@ export function GameShell({ def }: { def: GameDef }) {
   const [crash, setCrash] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [hint, setHint] = useState(false);
+  /** An ad is on screen: buttons wait and the lifeline timer stops. */
+  const [adBusy, setAdBusy] = useState(false);
+  /** One ad-earned extra life per run. */
+  const rewardUsedRef = useRef(false);
   const hintShown = useRef(false);
   const best = def.best.useValue();
   const muted = mutedPref.useValue() === 1;
@@ -123,6 +147,7 @@ export function GameShell({ def }: { def: GameDef }) {
     }
     screenRef.current = next;
     setScreen(next);
+    setGameplay(next === "playing");
   }, []);
 
   const readHud = useCallback(
@@ -142,15 +167,27 @@ export function GameShell({ def }: { def: GameDef }) {
     if (!g) return;
     const score = g.score;
     const newBest = score > def.best.get();
-    if (newBest) def.best.set(score);
+    if (newBest) {
+      def.best.set(score);
+      reportBest(score);
+    }
     setResult({ score, coins: g.coins, distance: Math.floor(g.distance), newBest });
     sfxRef.current?.setSiren(false);
     go("over");
+    // Only where an ad SDK exists (YouTube Playables); the website has no ads.
+    if (rewardedAdsAvailable()) {
+      setAdBusy(true);
+      sfxRef.current?.suspend();
+      void maybeShowInterstitial().finally(() => {
+        sfxRef.current?.resume();
+        setAdBusy(false);
+      });
+    }
   }, [def, go]);
 
   const start = useCallback(() => {
     const s = sfx();
-    s.setMuted(mutedPref.get() === 1);
+    s.setMuted(soundOff());
     s.unlock();
     const game: ArcadeGame = def.create(
       {
@@ -160,13 +197,14 @@ export function GameShell({ def }: { def: GameDef }) {
           s.setSiren(false);
           setCrash(reason);
           setHud(readHud(game));
-          if (game.lifelines > 0) go("crashed");
+          if (game.lifelines > 0 || (rewardedAdsAvailable() && !rewardUsedRef.current)) go("crashed");
           else finish();
         },
       },
       false,
     );
     gameRef.current = game;
+    rewardUsedRef.current = false;
     setHud(readHud(game));
     setCrash(null);
     go("playing");
@@ -182,6 +220,21 @@ export function GameShell({ def }: { def: GameDef }) {
       go("playing");
     }
   }, [go, sfx]);
+
+  /** Rewarded ad for one extra life. Only ever started by the player pressing the button. */
+  const watchAdForLife = useCallback(async () => {
+    const g = gameRef.current;
+    if (!g || adBusy) return;
+    setAdBusy(true);
+    sfxRef.current?.suspend();
+    const rewarded = await showRewardedAd("extra-life");
+    sfxRef.current?.resume();
+    setAdBusy(false);
+    if (!rewarded) return;
+    rewardUsedRef.current = true;
+    g.lifelines += 1;
+    spendLifeline();
+  }, [adBusy, spendLifeline]);
 
   const pause = useCallback(() => {
     if (screenRef.current !== "playing") return;
@@ -203,10 +256,10 @@ export function GameShell({ def }: { def: GameDef }) {
 
   // The lifeline offer expires if the player doesn't take it.
   useEffect(() => {
-    if (screen !== "crashed") return;
+    if (screen !== "crashed" || adBusy) return;
     const timer = setTimeout(finish, LIFELINE_DECISION_TIME * 1000);
     return () => clearTimeout(timer);
-  }, [screen, finish]);
+  }, [screen, finish, adBusy]);
 
   useEffect(() => {
     if (!hint) return;
@@ -217,8 +270,18 @@ export function GameShell({ def }: { def: GameDef }) {
   const toggleMute = () => {
     const next = !muted;
     mutedPref.set(next ? 1 : 0);
-    sfx().setMuted(next);
+    sfx().setMuted(soundOff());
   };
+
+  // The host's audio setting (YouTube mute) can change at any time.
+  useEffect(
+    () =>
+      onHostAudioChange(() => {
+        sfxRef.current?.setMuted(soundOff());
+        if (soundOff() && typeof window !== "undefined") window.speechSynthesis?.cancel();
+      }),
+    [],
+  );
 
   // Render loop. Runs for the whole lifetime of the page; the title screen shows an autopilot demo run.
   useEffect(() => {
@@ -229,6 +292,13 @@ export function GameShell({ def }: { def: GameDef }) {
     if (!canvas || !ctx) return;
     let scene3d: Scene3D | null = null;
     let disposed = false;
+    // Ready for the host once the first frame is drawn, the 3D scene has loaded (or failed) and the save is in.
+    let sceneSettled = !def.scene3d;
+    let saveSettled = false;
+    let drawn = false;
+    void saveLoaded.then(() => {
+      saveSettled = true;
+    });
     if (def.scene3d && glRef.current) {
       def
         .scene3d(glRef.current)
@@ -238,6 +308,7 @@ export function GameShell({ def }: { def: GameDef }) {
             return;
           }
           scene3d = sc;
+          sceneSettled = true;
           resize();
           // If the GPU drops the 3D context (low memory, too many tabs), carry on in 2D.
           glRef.current?.addEventListener("webglcontextlost", (e) => {
@@ -248,6 +319,7 @@ export function GameShell({ def }: { def: GameDef }) {
         })
         .catch(() => {
           // No WebGL: keep the 2D renderer.
+          sceneSettled = true;
         });
     }
     demoRef.current = def.create({}, true);
@@ -277,7 +349,9 @@ export function GameShell({ def }: { def: GameDef }) {
     let last = performance.now();
     let clock = 0;
     let lastHud = 0;
+    let hostPaused = false;
     const frame = (now: number) => {
+      if (hostPaused) return;
       raf = requestAnimationFrame(frame);
       const elapsed = now - last;
       const dt = Math.min(0.05, elapsed / 1000);
@@ -309,6 +383,11 @@ export function GameShell({ def }: { def: GameDef }) {
         } else {
           def.render(ctx, viewRef.current, game, clock);
         }
+        if (!drawn) {
+          drawn = true;
+          firstFrameReady();
+        }
+        if (sceneSettled && saveSettled) gameReady();
       }
       if (s === "playing" && gameRef.current) {
         const g = gameRef.current;
@@ -322,16 +401,30 @@ export function GameShell({ def }: { def: GameDef }) {
     };
     raf = requestAnimationFrame(frame);
 
-    const onHidden = () => {
-      if (document.hidden) pause();
-    };
-    document.addEventListener("visibilitychange", onHidden);
+    // Host pause (YouTube) or a hidden tab: stop the loop, sound and speech entirely until resumed.
+    const offHost = onHostPause(
+      () => {
+        pause();
+        hostPaused = true;
+        cancelAnimationFrame(raf);
+        sfxRef.current?.setRumble(0);
+        sfxRef.current?.suspend();
+        if (typeof window !== "undefined") window.speechSynthesis?.cancel();
+      },
+      () => {
+        if (!hostPaused) return;
+        hostPaused = false;
+        sfxRef.current?.resume();
+        last = performance.now();
+        raf = requestAnimationFrame(frame);
+      },
+    );
     return () => {
       disposed = true;
       scene3d?.dispose();
       cancelAnimationFrame(raf);
       observer.disconnect();
-      document.removeEventListener("visibilitychange", onHidden);
+      offHost();
       sfxRef.current?.setSiren(false);
     };
   }, [def, pause, readHud]);
@@ -342,7 +435,7 @@ export function GameShell({ def }: { def: GameDef }) {
       const s = screenRef.current;
       if (s === "playing") {
         if (e.code === "KeyP" || e.code === "Escape") {
-          e.preventDefault();
+          if (e.code !== "Escape" || !PLAYABLES_BUILD) e.preventDefault();
           pause();
           return;
         }
@@ -395,7 +488,7 @@ export function GameShell({ def }: { def: GameDef }) {
       else if (s === "paused" && (confirm || e.code === "KeyP" || e.code === "Escape")) go("playing");
       else if (s === "crashed" && confirm) spendLifeline();
       else return;
-      e.preventDefault();
+      if (e.code !== "Escape" || !PLAYABLES_BUILD) e.preventDefault();
     };
     const steerFromKeys = () => {
       let x = 0;
@@ -607,9 +700,11 @@ export function GameShell({ def }: { def: GameDef }) {
 
       {screen === "home" && (
         <section className="overlay home" aria-labelledby="title">
-          <Link href="/" className="back-link">
-            <span aria-hidden>‹</span> All games
-          </Link>
+          {!PLATFORM_BUILD && (
+            <Link href="/" className="back-link">
+              <span aria-hidden>‹</span> All games
+            </Link>
+          )}
           <div className="panel">
             <p className="eyebrow">{def.eyebrow}</p>
             <h1 id="title" className="title">
@@ -620,6 +715,7 @@ export function GameShell({ def }: { def: GameDef }) {
             <button type="button" className="play-btn" onClick={start} autoFocus>
               ▶ PLAY
             </button>
+            <p className="key-hint">or press Enter</p>
             {best > 0 && <p className="best">Best: {best.toLocaleString()}</p>}
             <ul className="notes">
               {def.notes.map((n) => (
@@ -656,16 +752,18 @@ export function GameShell({ def }: { def: GameDef }) {
             </div>
 
             <div className="home-actions">
-              {canInstall && (
+              {canInstall && !PLATFORM_BUILD && (
                 <button type="button" className="ghost-btn" onClick={install}>
                   ⤓ Install app
                 </button>
               )}
-              <button type="button" className="ghost-btn" onClick={toggleMute} aria-pressed={muted}>
-                {muted ? "🔇 Sound off" : "🔊 Sound on"}
-              </button>
+              {!PLAYABLES_BUILD && (
+                <button type="button" className="ghost-btn" onClick={toggleMute} aria-pressed={muted}>
+                  {muted ? "🔇 Sound off" : "🔊 Sound on"}
+                </button>
+              )}
             </div>
-            {iosHint && <p className="ios-hint">To install on iPhone: tap Share, then &quot;Add to Home Screen&quot;.</p>}
+            {iosHint && !PLATFORM_BUILD && <p className="ios-hint">To install on iPhone: tap Share, then &quot;Add to Home Screen&quot;.</p>}
             <p className="credit">
               Made by <b>{AUTHOR}</b>
             </p>
@@ -686,11 +784,13 @@ export function GameShell({ def }: { def: GameDef }) {
               <button type="button" className="ghost-btn" onClick={start}>
                 ↻ Restart
               </button>
-              <button type="button" className="ghost-btn" onClick={toggleMute} aria-pressed={muted}>
-                {muted ? "🔇 Sound off" : "🔊 Sound on"}
-              </button>
+              {!PLAYABLES_BUILD && (
+                <button type="button" className="ghost-btn" onClick={toggleMute} aria-pressed={muted}>
+                  {muted ? "🔇 Sound off" : "🔊 Sound on"}
+                </button>
+              )}
               <button type="button" className="ghost-btn" onClick={home}>
-                ⌂ Quit
+                ⌂ Title
               </button>
             </div>
           </div>
@@ -705,10 +805,16 @@ export function GameShell({ def }: { def: GameDef }) {
             </h2>
             <p className="reason">{def.crashText[crash]}</p>
             <div className="countdown" style={{ animationDuration: `${LIFELINE_DECISION_TIME}s` }} aria-hidden />
-            <button type="button" className="play-btn lifeline-btn" onClick={spendLifeline} autoFocus>
-              ♥ USE LIFELINE <small>({hud.lifelines} left)</small>
-            </button>
-            <button type="button" className="ghost-btn" onClick={finish}>
+            {hud.lifelines > 0 ? (
+              <button type="button" className="play-btn lifeline-btn" onClick={spendLifeline} autoFocus>
+                ♥ USE LIFELINE <small>({hud.lifelines} left)</small>
+              </button>
+            ) : (
+              <button type="button" className="play-btn lifeline-btn" onClick={() => void watchAdForLife()} disabled={adBusy} autoFocus>
+                ▶ WATCH AN AD <small>for an extra life</small>
+              </button>
+            )}
+            <button type="button" className="ghost-btn" onClick={finish} disabled={adBusy}>
               Give up
             </button>
           </div>
@@ -737,16 +843,18 @@ export function GameShell({ def }: { def: GameDef }) {
                 <dd>{result.coins}</dd>
               </div>
             </dl>
-            <button type="button" className="play-btn" onClick={start} autoFocus>
+            <button type="button" className="play-btn" onClick={start} disabled={adBusy} autoFocus>
               ↻ PLAY AGAIN
             </button>
             <div className="home-actions">
               <button type="button" className="ghost-btn" onClick={home}>
                 ⌂ Title
               </button>
-              <Link href="/" className="ghost-btn">
-                ▦ All games
-              </Link>
+              {!PLATFORM_BUILD && (
+                <Link href="/" className="ghost-btn">
+                  ▦ All games
+                </Link>
+              )}
             </div>
           </div>
         </section>

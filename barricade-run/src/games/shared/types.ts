@@ -42,7 +42,8 @@ export interface ArcadeGame {
   readonly score: number;
   readonly coins: number;
   readonly distance: number;
-  readonly lifelines: number;
+  /** Writable so a rewarded ad can grant one more. */
+  lifelines: number;
   /** Seconds left in a police chase; 0 when nobody is chasing. */
   readonly chaseT: number;
   update(dt: number): void;

@@ -1133,11 +1133,17 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
       const r = 1.8 + hash(k, 404) * 2.2;
       trees.add(x, r + 1.6, z, r, r * 1.1, r, ["#3c6e3a", "#4f7d3a", "#2f5d34", "#5b8a3c"][Math.floor(hash(k, 405) * 4)]);
     }
-    // Parsik hill to the west, between Kalwa and Diva.
+    // Parsik hill to the west, between Kalwa and Diva. The cone's radius is its x/z scale, so the
+    // centre sits at least a radius plus HILL_CLEAR away: the slopes stop behind the building rows
+    // instead of running over the tracks.
+    const HILL_CLEAR = 140;
     for (let k = Math.floor((pos - 400) / 160); k <= Math.floor((pos + 1800) / 160); k++) {
       const km = g.kmAt(k * 160);
       if (km < 36.5 || km > 44) continue;
-      hills.add(-130 - hash(k, 501) * 80, -2, zOf(k * 160), 120 + hash(k, 502) * 80, 40 + hash(k, 500) * 60, 140, hash(k, 503) > 0.5 ? "#5f7a45" : "#6e7f4e");
+      const rx = 60 + hash(k, 502) * 50;
+      const rz = 70 + hash(k, 504) * 50;
+      const cx = -(HILL_CLEAR + rx + hash(k, 501) * 80);
+      hills.add(cx, -2, zOf(k * 160), rx, 40 + hash(k, 500) * 60, rz, hash(k, 503) > 0.5 ? "#5f7a45" : "#6e7f4e");
     }
     trees.end();
     hills.end();

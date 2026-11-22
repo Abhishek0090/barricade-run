@@ -33,7 +33,7 @@ export const localDef: GameDef<LocalGame> = {
     [["↓", "S"], "brake notch (press more for emergency)"],
     [["←", "→", "C"], "camera: cab, chase, side, drone, front, trackside"],
     [["+", "-", "Wheel"], "zoom in / out"],
-    [["Space"], "start duty / depart after the bell"],
+    [["Enter", "Space"], "start duty / depart after the bell"],
     [["H"], "horn"],
     [["Q", "E", "Mouse drag"], "look around 360°"],
     [["P", "Esc"], "pause"],

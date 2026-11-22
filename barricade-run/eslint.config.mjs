@@ -13,6 +13,9 @@ const eslintConfig = defineConfig([
     // Generated copy-paste setup script.
     "barricade-run-share/**",
     ".sync-backup/**",
+    // Generated YouTube Playables bundles (npm run playables).
+    "playables/**",
+    "crazygames/**",
   ]),
 ]);
 

@@ -1,10 +1,16 @@
 import { useSyncExternalStore } from "react";
 
-/** A number kept in localStorage that components can subscribe to. Server render sees `fallback`. */
+import { cloudGet, cloudSet, onSaveLoaded, usesCloudSave } from "@/platform/host";
+
+/**
+ * A number that components can subscribe to. Kept in localStorage on the website and in the
+ * YouTube Playables save inside YouTube. Server render sees `fallback`.
+ */
 export function storedNumber(key: string, fallback = 0) {
   const listeners = new Set<() => void>();
 
   const get = () => {
+    if (usesCloudSave()) return cloudGet(key) ?? fallback;
     try {
       const raw = window.localStorage.getItem(key);
       return raw === null ? fallback : Number(raw) || 0;
@@ -14,10 +20,13 @@ export function storedNumber(key: string, fallback = 0) {
   };
 
   const set = (value: number) => {
-    try {
-      window.localStorage.setItem(key, String(value));
-    } catch {
-      // Private mode or storage full: keep playing without saving.
+    if (usesCloudSave()) cloudSet(key, value);
+    else {
+      try {
+        window.localStorage.setItem(key, String(value));
+      } catch {
+        // Private mode or storage full: keep playing without saving.
+      }
     }
     listeners.forEach((l) => l());
   };
@@ -25,9 +34,11 @@ export function storedNumber(key: string, fallback = 0) {
   const subscribe = (listener: () => void) => {
     listeners.add(listener);
     window.addEventListener("storage", listener);
+    const offLoad = onSaveLoaded(listener);
     return () => {
       listeners.delete(listener);
       window.removeEventListener("storage", listener);
+      offLoad();
     };
   };
 

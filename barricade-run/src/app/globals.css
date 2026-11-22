@@ -1084,3 +1084,16 @@ kbd {
   position: absolute;
   inset: 0;
 }
+
+/* "or press Enter" under the PLAY button: keyboard devices only. */
+.key-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+@media (pointer: coarse) {
+  .key-hint {
+    display: none;
+  }
+}

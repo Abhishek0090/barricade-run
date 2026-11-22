@@ -1,0 +1,11 @@
+{
+ "name": "sync-barricade-run",
+ "generatedAt": "2026-11-22 16:46 UTC",
+ "parts": 1,
+ "partsDone": [
+  1
+ ],
+ "files": [
+  "sync-barricade-run.mjs"
+ ]
+}
