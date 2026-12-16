@@ -28,6 +28,14 @@ const OBSOLETE = [
   "src/games/rally/play.tsx",
   "src/games/rally/render.ts",
   "src/app/rally/page.tsx",
+  // v5: Street Circuit replaced by City Rush.
+  "src/games/race/def.ts",
+  "src/games/race/engine.ts",
+  "src/games/race/play.tsx",
+  "src/games/race/render.ts",
+  "src/games/race/scene3d.ts",
+  "src/games/race/track.ts",
+  "src/app/race/page.tsx",
 ];
 /** Drawn by scripts/generate-icons.mjs on the target machine instead of being embedded (keeps the script small). */
 const GENERATED = [
@@ -249,7 +257,8 @@ writeFileSync(
   join(OUT_DIR, "HOW-TO-SETUP.md"),
   `# Barricade Arcade - set up or update on another laptop
 
-By Abhishek Pal. Three games: Barricade Run (\`/run/\`), Barricade Drive (\`/drive/\`) and Rail Roko (\`/rail/\`).
+By Abhishek Pal. Eight games: Barricade Run (\`/run/\`), Barricade Drive (\`/drive/\`), City Rush (\`/city/\`), Station Chaiwala (\`/chai/\`),
+Drop Zone (\`/zone/\`), Rail Roko (\`/rail/\`), Slam Night (\`/dangal/\`) and Mumbai Local (\`/local/\`).
 
 Built ${built} UTC. Both scripts contain the whole project compressed, including \`package-lock.json\`,
 check every file after writing, and redraw the app icons locally.

@@ -10,7 +10,6 @@ export const INVULN_TIME = 2.5;
 
 export const FREE_LIFELINES = 1;
 export const MAX_LIFELINES = 3;
-export const LIFELINE_DECISION_TIME = 6;
 
 /** Hand-held placards: English, Hinglish and Hindi slogans of the street protest. */
 export const PLACARDS = [

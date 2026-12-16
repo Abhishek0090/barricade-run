@@ -655,21 +655,6 @@ kbd {
   font-size: 20px;
 }
 
-.countdown {
-  width: 100%;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--danger);
-  transform-origin: left;
-  animation: drain linear forwards;
-}
-
-@keyframes drain {
-  to {
-    transform: scaleX(0);
-  }
-}
-
 @media (max-height: 560px) {
   .controls-help,
   .tagline,
@@ -713,9 +698,12 @@ kbd {
   flex-shrink: 0;
 }
 
+/* The headlines stand still; a finger or trackpad can scroll them sideways. */
 .ticker-window {
   flex: 1;
-  overflow: hidden;
+  overflow-x: auto;
+  scrollbar-width: none;
+  touch-action: pan-x;
   display: flex;
   align-items: center;
 }
@@ -723,7 +711,6 @@ kbd {
 .ticker-track {
   display: flex;
   white-space: nowrap;
-  animation: ticker 50s linear infinite;
 }
 
 .ticker-item {
@@ -734,12 +721,6 @@ kbd {
   content: "•";
   margin-left: 24px;
   color: var(--accent);
-}
-
-@keyframes ticker {
-  to {
-    transform: translateX(-50%);
-  }
 }
 
 /* ---- hub ------------------------------------------------------------------- */
@@ -755,18 +736,6 @@ kbd {
     radial-gradient(800px 500px at 90% 0%, rgba(45, 125, 255, 0.28), transparent 60%),
     radial-gradient(900px 600px at 50% 110%, rgba(255, 204, 0, 0.14), transparent 60%),
     linear-gradient(180deg, #1a1033, #0d0820 70%);
-}
-
-.hub::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-  background-size: 44px 44px;
-  mask-image: linear-gradient(180deg, black, transparent 70%);
 }
 
 .hub .ticker {
@@ -854,21 +823,12 @@ kbd {
   text-decoration: none;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
   border: 1px solid var(--line);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4);
-  transition:
-    transform 0.25s ease,
-    box-shadow 0.25s ease,
-    border-color 0.25s ease;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
 }
 
 .game-card:hover,
 .game-card:focus-visible {
-  transform: translateY(-6px);
-  border-color: color-mix(in srgb, var(--game) 70%, transparent);
-  box-shadow:
-    0 24px 50px rgba(0, 0, 0, 0.5),
-    0 0 0 1px color-mix(in srgb, var(--game) 50%, transparent),
-    0 0 40px color-mix(in srgb, var(--game) 30%, transparent);
+  border-color: var(--game);
 }
 
 .card-media {
@@ -989,14 +949,6 @@ kbd {
   .swipe-hand {
     animation: none;
   }
-
-  .ticker-track {
-    animation-duration: 160s;
-  }
-
-  .game-card {
-    transition: none;
-  }
 }
 
 /* ---- stick games ------------------------------------------------------------ */
@@ -1026,6 +978,26 @@ kbd {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
 }
 
+/* First-person games: shown while the mouse is not captured. */
+.aim-hint {
+  position: absolute;
+  left: 50%;
+  top: 58%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(10, 6, 20, 0.6);
+  color: #fff;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+}
+
+@media (pointer: coarse) {
+  .aim-hint {
+    display: none;
+  }
+}
 
 /* ---- fighting games (Dangal Showdown) -------------------------------------- */
 
@@ -1079,12 +1051,6 @@ kbd {
 }
 
 
-/* 3D previews draw on a WebGL canvas stacked under the 2D one. */
-.card-gl {
-  position: absolute;
-  inset: 0;
-}
-
 /* "or press Enter" under the PLAY button: keyboard devices only. */
 .key-hint {
   margin: 6px 0 0;
@@ -1096,4 +1062,174 @@ kbd {
   .key-hint {
     display: none;
   }
+}
+
+/* Hub previews are still pictures. */
+.card-still {
+  object-fit: cover;
+}
+
+/* Driving sims: steering arrows bottom left, CAM / HORN above the BRAKE and GAS pedals bottom right. */
+.action-pad.pad-drive {
+  left: calc(var(--safe-left) + 14px);
+  grid-template-columns: 76px 76px 1fr 70px 70px;
+  grid-template-rows: 46px 100px;
+  pointer-events: none;
+}
+
+.pad-drive .act-btn {
+  pointer-events: auto;
+}
+
+.pad-drive .act-left,
+.pad-drive .act-right {
+  grid-row: 2;
+  font-size: 26px;
+}
+
+.pad-drive .act-left {
+  grid-column: 1;
+}
+
+.pad-drive .act-right {
+  grid-column: 2;
+}
+
+.pad-drive .act-special,
+.pad-drive .act-grab {
+  grid-row: 1;
+  border-radius: 999px;
+  font-size: 11px;
+}
+
+.pad-drive .act-special {
+  grid-column: 4;
+}
+
+.pad-drive .act-grab {
+  grid-column: 5;
+}
+
+.pad-drive .act-down,
+.pad-drive .act-up {
+  grid-row: 2;
+  border-radius: 14px;
+}
+
+.pad-drive .act-down {
+  grid-column: 4;
+}
+
+.pad-drive .act-up {
+  grid-column: 5;
+  border-color: #3fd17a;
+  color: #3fd17a;
+}
+
+/* Title-screen choices (mode, car). */
+.setup-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+}
+
+.setup-label {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--game);
+}
+
+.setup-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.setup-chip {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.setup-chip.on {
+  border-color: var(--game);
+  background: color-mix(in srgb, var(--game) 35%, transparent);
+}
+
+.setup-note {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.pad-drive .act-kick {
+  grid-row: 1;
+  grid-column: 1;
+  border-radius: 999px;
+  font-size: 11px;
+}
+
+/* A game's own shop screen (Station Chaiwala's upgrades). */
+.game-menu .panel {
+  max-width: 620px;
+}
+
+.menu-items {
+  list-style: none;
+  margin: 10px 0 14px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  max-height: min(56vh, 520px);
+  overflow-y: auto;
+  text-align: left;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.menu-item.owned {
+  opacity: 0.6;
+}
+
+.menu-item.poor .ghost-btn {
+  opacity: 0.5;
+}
+
+.menu-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.menu-text small {
+  opacity: 0.75;
+}
+
+.menu-text kbd {
+  font-size: 11px;
+}
+
+.menu-level {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--game);
 }

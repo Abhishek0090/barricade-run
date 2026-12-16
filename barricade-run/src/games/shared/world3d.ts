@@ -131,7 +131,7 @@ export class ScrollStrip {
   private tex: THREE.Texture;
 
   constructor(
-    scene: THREE.Scene,
+    scene: THREE.Object3D,
     x0: number,
     x1: number,
     y: number,

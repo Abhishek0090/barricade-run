@@ -21,7 +21,7 @@ export function weighted<T extends string>(weights: Record<T, number>): T {
 }
 
 /** Stable pseudo-random number in [0, 1) for a pair of integers. Used for scenery that must not flicker. */
-export function hash(a: number, b: number) {
+export function hash(a: number, b = 0) {
   const n = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
   return n - Math.floor(n);
 }

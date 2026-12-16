@@ -53,4 +53,7 @@ export const driveBest = storedNumber("barricade-run:drive-best");
 export const railBest = storedNumber("barricade-run:rail-best");
 export const localBest = storedNumber("barricade-run:local-best");
 export const dangalBest = storedNumber("barricade-run:dangal-best");
+export const cityBest = storedNumber("barricade-run:city-best");
+export const chaiBest = storedNumber("barricade-run:chai-best");
+export const zoneBest = storedNumber("barricade-run:zone-best");
 export const mutedPref = storedNumber("barricade-run:muted");

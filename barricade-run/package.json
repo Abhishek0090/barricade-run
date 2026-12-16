@@ -2,7 +2,7 @@
   "name": "barricade-run",
   "version": "0.2.0",
   "private": true,
-  "description": "Barricade Arcade: Barricade Run, Barricade Drive and Rail Roko",
+  "description": "Barricade Arcade: eight 3D browser games (Run, Drive, City Rush, Drop Zone, Station Chaiwala, Rail Roko, Slam Night, Mumbai Local)",
   "author": "Abhishek Pal",
   "scripts": {
     "dev": "next dev",

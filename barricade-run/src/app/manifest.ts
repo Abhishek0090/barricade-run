@@ -8,7 +8,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: ARCADE_NAME,
     short_name: "Barricade",
-    description: "Protest arcade by Abhishek Pal: Barricade Run, Barricade Drive and Rail Roko.",
+    description: "Eight 3D browser games by Abhishek Pal: Barricade Run, Barricade Drive, City Rush, Drop Zone, Station Chaiwala, Rail Roko, Slam Night and Mumbai Local.",
     start_url: "/",
     scope: "/",
     display: "fullscreen",

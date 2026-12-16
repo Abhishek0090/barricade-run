@@ -129,7 +129,55 @@ export class Sfx {
       this.tone("sawtooth", 415, 410, 0.35, 0.09);
       this.tone("sawtooth", 523, 518, 0.35, 0.07);
     },
+    shot: () => {
+      this.noise(0.12, 0.5, 700);
+      this.tone("square", 160, 45, 0.09, 0.22);
+    },
+    reload: () => {
+      this.tone("square", 900, 700, 0.04, 0.1);
+      this.tone("square", 500, 380, 0.05, 0.12, 0.35);
+      this.tone("square", 1200, 900, 0.04, 0.1, 0.9);
+    },
+    empty: () => this.tone("square", 1400, 1300, 0.03, 0.08),
+    hurt: () => {
+      this.noise(0.12, 0.3, 250);
+      this.tone("sawtooth", 260, 120, 0.18, 0.15);
+    },
+    go: () => this.tone("square", 880, 880, 0.45, 0.16),
   };
+
+  private engineNode: { osc: OscillatorNode; sub: OscillatorNode; gain: GainNode; filter: BiquadFilterNode } | null = null;
+
+  /** Car engine drone: pitch follows rpm, loudness follows throttle. Call every frame; 0 load and rpm stops it. */
+  setEngine(load: number, rpm: number) {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    if (!this.engineNode && rpm > 0.01) {
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      const sub = ctx.createOscillator();
+      sub.type = "square";
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 600;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      osc.connect(filter);
+      sub.connect(filter);
+      filter.connect(gain).connect(this.master);
+      osc.start();
+      sub.start();
+      this.engineNode = { osc, sub, gain, filter };
+    }
+    const e = this.engineNode;
+    if (!e) return;
+    const t = ctx.currentTime;
+    const f = 55 + rpm * 190;
+    e.osc.frequency.setTargetAtTime(f, t, 0.05);
+    e.sub.frequency.setTargetAtTime(f / 2, t, 0.05);
+    e.filter.frequency.setTargetAtTime(350 + rpm * 1400 + load * 400, t, 0.08);
+    e.gain.gain.setTargetAtTime(this.muted || rpm <= 0.01 ? 0 : 0.035 + load * 0.045, t, 0.08);
+  }
 
   play = (sound: Sound) => this.sounds[sound]();
 

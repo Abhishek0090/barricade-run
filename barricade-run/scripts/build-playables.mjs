@@ -38,6 +38,9 @@ const GAMES = [
   { id: "rail", def: "railDef", file: "rail", title: "Rail Roko" },
   { id: "dangal", def: "dangalDef", file: "dangal", title: "Slam Night" },
   { id: "local", def: "localDef", file: "local", title: "Mumbai Local" },
+  { id: "city", def: "cityDef", file: "city", title: "City Rush" },
+  { id: "zone", def: "zoneDef", file: "zone", title: "Drop Zone" },
+  { id: "chai", def: "chaiDef", file: "chai", title: "Station Chaiwala" },
 ];
 const only = args;
 

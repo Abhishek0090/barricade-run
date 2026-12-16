@@ -4,9 +4,9 @@ import Link from "next/link";
 import { type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { Sfx } from "@/games/shared/audio";
-import { AUTHOR, LIFELINE_DECISION_TIME, MAX_LIFELINES } from "@/games/shared/constants";
+import { AUTHOR, MAX_LIFELINES } from "@/games/shared/constants";
 import type { View } from "@/games/shared/scene";
-import type { Action, ArcadeGame, GameDef, Meter, Scene3D, Speech } from "@/games/shared/types";
+import type { Action, ArcadeGame, GameDef, GameMenu, Meter, Scene3D, SetupGroup, Speech } from "@/games/shared/types";
 import { mutedPref } from "@/lib/stored";
 import {
   firstFrameReady,
@@ -29,6 +29,10 @@ import { useInstallPrompt, useIosInstallHint } from "./pwa";
 type Screen = "home" | "playing" | "paused" | "crashed" | "over";
 
 interface Hud {
+  /** The game's own shop screen, when it has one open. */
+  menu: GameMenu | null;
+  /** Bumped each HUD tick so the open menu shows fresh prices and states. */
+  tick: number;
   score: number;
   coins: number;
   distance: number;
@@ -42,6 +46,38 @@ interface Result {
   coins: number;
   distance: number;
   newBest: boolean;
+  labels: [string, string];
+  unit: string;
+}
+
+/** The player's title-screen choices, as group key -> choice id. */
+function readSetup(groups: SetupGroup[] | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const g of groups ?? []) {
+    const i = Math.max(0, Math.min(g.choices.length - 1, Math.round(g.pref.get())));
+    out[g.key] = g.choices[i].id;
+  }
+  return out;
+}
+
+/** A row of choice chips on the title screen (mode, car). */
+function SetupRow({ group }: { group: SetupGroup }) {
+  const raw = group.pref.useValue();
+  const picked = Math.max(0, Math.min(group.choices.length - 1, Math.round(raw)));
+  const note = group.choices[picked].note;
+  return (
+    <div className="setup-row">
+      <span className="setup-label">{group.label}</span>
+      <div className="setup-chips" role="radiogroup" aria-label={group.label}>
+        {group.choices.map((c, i) => (
+          <button key={c.id} type="button" role="radio" aria-checked={i === picked} className={i === picked ? "setup-chip on" : "setup-chip"} onClick={() => group.pref.set(i)}>
+            {c.label}
+          </button>
+        ))}
+      </div>
+      {note && <p className="setup-note">{note}</p>}
+    </div>
+  );
 }
 
 const SWIPE_PX = 30;
@@ -71,7 +107,7 @@ function speak(lines: Speech[]) {
     synth.speak(u);
   }
 }
-const EMPTY_HUD: Hud = { score: 0, coins: 0, distance: 0, lifelines: 1, chase: false, meter: null };
+const EMPTY_HUD: Hud = { menu: null, tick: 0, score: 0, coins: 0, distance: 0, lifelines: 1, chase: false, meter: null };
 /** Pixels of drag for full speed on the floating joystick. */
 const STICK_PX = 56;
 
@@ -106,7 +142,10 @@ export function GameShell({ def }: { def: GameDef }) {
   const demoRef = useRef<ArcadeGame | null>(null);
   const screenRef = useRef<Screen>("home");
   const sfxRef = useRef<Sfx | null>(null);
-  const swipeRef = useRef<{ x: number; y: number; done: boolean; t: number } | null>(null);
+  /** Every finger on the play area, by pointer id: each one swipes (or taps) on its own, so two thumbs work at once. */
+  const swipesRef = useRef(new Map<number, { x: number; y: number; done: boolean; t: number }>());
+  /** Stick games: the finger that drives the joystick. Other fingers tap for the action. */
+  const stickIdRef = useRef<number | null>(null);
   /** 360° look drag in progress: last pointer position. */
   const lookRef = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   const glRef = useRef<HTMLCanvasElement>(null);
@@ -116,13 +155,16 @@ export function GameShell({ def }: { def: GameDef }) {
   const stickRef = useRef<HTMLDivElement>(null);
   const heldRef = useRef(new Set<string>());
   const stick = def.control === "stick";
+  const mainRef = useRef<HTMLElement>(null);
+  /** Mouse is captured for first-person aim (pointerLock games). */
+  const [locked, setLocked] = useState(false);
 
   const [screen, setScreen] = useState<Screen>("home");
   const [hud, setHud] = useState<Hud>(EMPTY_HUD);
   const [crash, setCrash] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [hint, setHint] = useState(false);
-  /** An ad is on screen: buttons wait and the lifeline timer stops. */
+  /** An ad is on screen: the buttons wait. */
   const [adBusy, setAdBusy] = useState(false);
   /** One ad-earned extra life per run. */
   const rewardUsedRef = useRef(false);
@@ -137,13 +179,43 @@ export function GameShell({ def }: { def: GameDef }) {
     return sfxRef.current;
   }, []);
 
+  /** Actions held down right now (keys, touch buttons, mouse buttons), so they can be let go together. */
+  const holdsRef = useRef(new Set<Action>());
+  const releaseHolds = () => {
+    for (const a of holdsRef.current) gameRef.current?.hold?.(a, false);
+    holdsRef.current.clear();
+  };
+  const holdAction = (action: Action, down: boolean) => {
+    if (down) {
+      if (screenRef.current !== "playing") return;
+      holdsRef.current.add(action);
+    } else if (!holdsRef.current.delete(action)) return;
+    gameRef.current?.hold?.(action, down);
+  };
+  /** Captures the mouse for first-person aim. Must run inside a click or key press. */
+  const lockPointer = useCallback(() => {
+    if (!def.pointerLock || !mainRef.current || window.matchMedia("(pointer: coarse)").matches) return;
+    try {
+      const p = mainRef.current.requestPointerLock() as unknown as Promise<void> | undefined;
+      p?.catch?.(() => {});
+    } catch {
+      // Not allowed right now (too soon after Esc): the player clicks the game to aim again.
+    }
+  }, [def]);
+
   const go = useCallback((next: Screen) => {
     if (next !== "playing") {
       heldRef.current.clear();
       gameRef.current?.steer?.(0, 0);
+      releaseHolds();
       sfxRef.current?.setRumble(0);
+      sfxRef.current?.setEngine(0, 0);
+      if (typeof document !== "undefined" && document.pointerLockElement) document.exitPointerLock();
       if (typeof window !== "undefined") window.speechSynthesis?.cancel();
       if (stickRef.current) stickRef.current.style.display = "none";
+      swipesRef.current.clear();
+      stickIdRef.current = null;
+      lookRef.current = null;
     }
     screenRef.current = next;
     setScreen(next);
@@ -152,6 +224,8 @@ export function GameShell({ def }: { def: GameDef }) {
 
   const readHud = useCallback(
     (g: ArcadeGame): Hud => ({
+      menu: g.menu ?? null,
+      tick: performance.now(),
       score: g.score,
       coins: g.coins,
       distance: Math.floor(g.distance),
@@ -171,7 +245,8 @@ export function GameShell({ def }: { def: GameDef }) {
       def.best.set(score);
       reportBest(score);
     }
-    setResult({ score, coins: g.coins, distance: Math.floor(g.distance), newBest });
+    const text = def.resultText?.(g) ?? { labels: def.resultLabels ?? ["Distance", "Coins"], unit: def.resultUnit ?? " m" };
+    setResult({ score, coins: g.coins, distance: Math.floor(g.distance), newBest, labels: text.labels, unit: text.unit });
     sfxRef.current?.setSiren(false);
     go("over");
     // Only where an ad SDK exists (YouTube Playables); the website has no ads.
@@ -197,29 +272,32 @@ export function GameShell({ def }: { def: GameDef }) {
           s.setSiren(false);
           setCrash(reason);
           setHud(readHud(game));
-          if (game.lifelines > 0 || (rewardedAdsAvailable() && !rewardUsedRef.current)) go("crashed");
+          if (def.revives !== false && (game.lifelines > 0 || (rewardedAdsAvailable() && !rewardUsedRef.current))) go("crashed");
           else finish();
         },
       },
       false,
+      readSetup(def.setup),
     );
     gameRef.current = game;
     rewardUsedRef.current = false;
     setHud(readHud(game));
     setCrash(null);
     go("playing");
+    lockPointer();
     if (!hintShown.current && window.matchMedia("(pointer: coarse)").matches) {
       hintShown.current = true;
       setHint(true);
     }
-  }, [def, finish, go, readHud, sfx]);
+  }, [def, finish, go, lockPointer, readHud, sfx]);
 
   const spendLifeline = useCallback(() => {
     if (gameRef.current?.revive()) {
       sfx().play("lifeline");
       go("playing");
+      lockPointer();
     }
-  }, [go, sfx]);
+  }, [go, lockPointer, sfx]);
 
   /** Rewarded ad for one extra life. Only ever started by the player pressing the button. */
   const watchAdForLife = useCallback(async () => {
@@ -253,13 +331,6 @@ export function GameShell({ def }: { def: GameDef }) {
     gameRef.current?.input(action);
     setHint(false);
   }, []);
-
-  // The lifeline offer expires if the player doesn't take it.
-  useEffect(() => {
-    if (screen !== "crashed" || adBusy) return;
-    const timer = setTimeout(finish, LIFELINE_DECISION_TIME * 1000);
-    return () => clearTimeout(timer);
-  }, [screen, finish, adBusy]);
 
   useEffect(() => {
     if (!hint) return;
@@ -393,9 +464,11 @@ export function GameShell({ def }: { def: GameDef }) {
         const g = gameRef.current;
         sfxRef.current?.setSiren(g.chaseT > 0);
         if (g.rumble !== undefined) sfxRef.current?.setRumble(g.rumble);
+        if (g.engine) sfxRef.current?.setEngine(g.engine.load, g.engine.rpm);
         if (now - lastHud > 100) {
           lastHud = now;
           setHud(readHud(g));
+          if (g.menu && document.pointerLockElement) document.exitPointerLock();
         }
       }
     };
@@ -408,6 +481,7 @@ export function GameShell({ def }: { def: GameDef }) {
         hostPaused = true;
         cancelAnimationFrame(raf);
         sfxRef.current?.setRumble(0);
+        sfxRef.current?.setEngine(0, 0);
         sfxRef.current?.suspend();
         if (typeof window !== "undefined") window.speechSynthesis?.cancel();
       },
@@ -445,6 +519,11 @@ export function GameShell({ def }: { def: GameDef }) {
           gameRef.current?.zoomBy?.(e.code === "Equal" || e.code === "NumpadAdd" ? 1.15 : 1 / 1.15);
           return;
         }
+        if (def.onKey && gameRef.current && def.onKey(gameRef.current, e.code)) {
+          e.preventDefault();
+          setHint(false);
+          return;
+        }
         if (def.look3d && (e.code === "KeyQ" || e.code === "KeyE")) {
           e.preventDefault();
           gameRef.current?.look?.(e.code === "KeyQ" ? 0.12 : -0.12, 0);
@@ -460,7 +539,10 @@ export function GameShell({ def }: { def: GameDef }) {
           const button = def.buttons?.find((b) => b.keys.includes(e.code));
           if (button) {
             e.preventDefault();
-            if (!e.repeat) act(button.action);
+            if (!e.repeat) {
+              act(button.action);
+              holdAction(button.action, true);
+            }
             return;
           }
           if (e.code === "Space" || e.code === "Enter") {
@@ -485,7 +567,10 @@ export function GameShell({ def }: { def: GameDef }) {
       if (e.repeat || (e.target instanceof HTMLElement && e.target.closest("button, a"))) return;
       const confirm = e.code === "Enter" || e.code === "Space";
       if ((s === "home" || s === "over") && confirm) start();
-      else if (s === "paused" && (confirm || e.code === "KeyP" || e.code === "Escape")) go("playing");
+      else if (s === "paused" && (confirm || e.code === "KeyP" || e.code === "Escape")) {
+        go("playing");
+        lockPointer();
+      }
       else if (s === "crashed" && confirm) spendLifeline();
       else return;
       if (e.code !== "Escape" || !PLAYABLES_BUILD) e.preventDefault();
@@ -501,12 +586,15 @@ export function GameShell({ def }: { def: GameDef }) {
       if (x || y) setHint(false);
     };
     const onKeyUp = (e: KeyboardEvent) => {
+      const button = def.buttons?.find((b) => b.keys.includes(e.code));
+      if (button) holdAction(button.action, false);
       if (!stick || !heldRef.current.delete(e.code)) return;
       steerFromKeys();
     };
     const onBlur = () => {
       heldRef.current.clear();
       gameRef.current?.steer?.(0, 0);
+      releaseHolds();
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onKeyUp);
@@ -516,7 +604,23 @@ export function GameShell({ def }: { def: GameDef }) {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [act, def, go, pause, start, spendLifeline, stick]);
+  }, [act, def, go, lockPointer, pause, start, spendLifeline, stick]);
+
+  // First-person games: losing the mouse (Esc, alt-tab) pauses, like any PC shooter.
+  useEffect(() => {
+    if (!def.pointerLock) return;
+    const onChange = () => {
+      const on = document.pointerLockElement === mainRef.current;
+      setLocked(on);
+      if (!on) {
+        releaseHolds();
+        // The game's own shop frees the mouse on purpose: that is not a pause.
+        if (screenRef.current === "playing" && !gameRef.current?.menu) pause();
+      }
+    };
+    document.addEventListener("pointerlockchange", onChange);
+    return () => document.removeEventListener("pointerlockchange", onChange);
+  }, [def, pause]);
 
   // Swipe anywhere on the play area. No on-screen buttons, so the whole screen stays visible.
   // Stick games: a floating joystick wherever the thumb lands; a quick tap is the action.
@@ -531,26 +635,49 @@ export function GameShell({ def }: { def: GameDef }) {
   };
   const onPointerDown = (e: PointerEvent) => {
     if (screenRef.current !== "playing") return;
+    // Tap games: the game decides what a tap hits.
+    if (def.control === "tap") {
+      const box = canvasRef.current?.getBoundingClientRect();
+      if (box && gameRef.current && viewRef.current) def.tap?.(gameRef.current, e.clientX - box.left, e.clientY - box.top, viewRef.current);
+      setHint(false);
+      return;
+    }
     if (def.zoomable && e.pointerType === "touch") {
       touchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (touchesRef.current.size === 2) {
         // Two fingers: pinch to zoom instead of swiping.
         const [a, b] = [...touchesRef.current.values()];
         pinchRef.current = Math.hypot(a.x - b.x, a.y - b.y);
-        swipeRef.current = null;
+        swipesRef.current.clear();
+        stickIdRef.current = null;
         lookRef.current = null;
         return;
       }
     }
-    // 360° look: a mouse drag anywhere, or a touch on the right of the screen.
-    if (def.look3d && (e.pointerType === "mouse" || e.clientX > window.innerWidth * 0.55)) {
+    // First-person mouse aim: the first click captures the mouse; buttons are handled by onMouseDown.
+    if (def.pointerLock && e.pointerType === "mouse") {
+      if (document.pointerLockElement !== mainRef.current) lockPointer();
+      return;
+    }
+    // 360° look: a mouse drag anywhere, or a touch on the right of the screen (one look finger at a time).
+    if (def.look3d && !lookRef.current && (e.pointerType === "mouse" || e.clientX > window.innerWidth * 0.55)) {
       lookRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
       return;
     }
-    swipeRef.current = { x: e.clientX, y: e.clientY, done: false, t: performance.now() };
-    if (stick) placeStick(e.clientX, e.clientY, 0, 0);
+    swipesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY, done: false, t: performance.now() });
+    // The first finger down drives the joystick; a second one is free to tap.
+    if (stick && stickIdRef.current === null) {
+      stickIdRef.current = e.pointerId;
+      placeStick(e.clientX, e.clientY, 0, 0);
+    }
   };
   const onPointerMove = (e: PointerEvent) => {
+    if (def.pointerLock && e.pointerType === "mouse") {
+      if (document.pointerLockElement === mainRef.current && screenRef.current === "playing") {
+        gameRef.current?.look?.(-e.movementX * 0.0024, -e.movementY * 0.0024);
+      }
+      return;
+    }
     if (touchesRef.current.has(e.pointerId)) touchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinchRef.current !== null && touchesRef.current.size >= 2) {
       const [a, b] = [...touchesRef.current.values()];
@@ -569,9 +696,15 @@ export function GameShell({ def }: { def: GameDef }) {
       lk.y = e.clientY;
       return;
     }
-    const sw = swipeRef.current;
+    const sw = swipesRef.current.get(e.pointerId);
+    if (!sw) return;
     if (stick) {
-      if (!sw || screenRef.current !== "playing") return;
+      if (screenRef.current !== "playing") return;
+      if (stickIdRef.current !== e.pointerId) {
+        // A second finger that slides is not a tap.
+        if (Math.hypot(e.clientX - sw.x, e.clientY - sw.y) > 12) sw.done = true;
+        return;
+      }
       const dx = e.clientX - sw.x;
       const dy = e.clientY - sw.y;
       const len = Math.hypot(dx, dy);
@@ -584,7 +717,7 @@ export function GameShell({ def }: { def: GameDef }) {
       setHint(false);
       return;
     }
-    if (!sw || sw.done) return;
+    if (sw.done) return;
     const dx = e.clientX - sw.x;
     const dy = e.clientY - sw.y;
     if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_PX) return;
@@ -593,6 +726,7 @@ export function GameShell({ def }: { def: GameDef }) {
     else act(dy < 0 ? "up" : "down");
   };
   const onPointerUp = (e: PointerEvent) => {
+    if (def.pointerLock && e.pointerType === "mouse") return;
     touchesRef.current.delete(e.pointerId);
     if (pinchRef.current !== null) {
       if (touchesRef.current.size < 2) pinchRef.current = null;
@@ -605,21 +739,42 @@ export function GameShell({ def }: { def: GameDef }) {
       if (!lk.moved && stick) act("up");
       return;
     }
-    const sw = swipeRef.current;
-    if (stick) {
-      if (sw && !sw.done && performance.now() - sw.t < 300) act("up");
-      gameRef.current?.steer?.(0, 0);
-      if (stickRef.current) stickRef.current.style.display = "none";
+    const sw = swipesRef.current.get(e.pointerId);
+    swipesRef.current.delete(e.pointerId);
+    if (stick && sw) {
+      const isStick = stickIdRef.current === e.pointerId;
+      // A quick tap is the action; with the other thumb on the joystick, any tap that didn't slide.
+      if (!sw.done && (!isStick || performance.now() - sw.t < 300)) act("up");
+      if (isStick) {
+        stickIdRef.current = null;
+        gameRef.current?.steer?.(0, 0);
+        if (stickRef.current) stickRef.current.style.display = "none";
+      }
     }
-    swipeRef.current = null;
   };
 
   const style = { "--game": def.color } as React.CSSProperties;
 
   return (
     <main
+      ref={mainRef}
       className="game"
       style={style}
+      onMouseDown={(e) => {
+        if (!def.pointerLock || document.pointerLockElement !== mainRef.current) return;
+        if (e.button === 0) {
+          act("punch");
+          holdAction("punch", true);
+        } else if (e.button === 2) holdAction("special", true);
+      }}
+      onMouseUp={(e) => {
+        if (!def.pointerLock) return;
+        if (e.button === 0) holdAction("punch", false);
+        else if (e.button === 2) holdAction("special", false);
+      }}
+      onContextMenu={(e) => {
+        if (def.pointerLock) e.preventDefault();
+      }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -661,7 +816,7 @@ export function GameShell({ def }: { def: GameDef }) {
           </div>
           {hud.chase && def.hud !== "minimal" && <div className="chase-banner">{def.chaseText}</div>}
           {def.buttons && (
-            <div className="action-pad" role="group" aria-label="Moves">
+            <div className={def.pad ? `action-pad pad-${def.pad}` : "action-pad"} role="group" aria-label="Moves">
               {def.buttons.filter((b) => b.touch !== false).map((b) => (
                 <button
                   key={b.action}
@@ -671,7 +826,14 @@ export function GameShell({ def }: { def: GameDef }) {
                     e.stopPropagation();
                     e.preventDefault();
                     act(b.action);
+                    holdAction(b.action, true);
                   }}
+                  onPointerUp={(e) => {
+                    e.stopPropagation();
+                    holdAction(b.action, false);
+                  }}
+                  onPointerCancel={() => holdAction(b.action, false)}
+                  onPointerLeave={() => holdAction(b.action, false)}
                 >
                   {b.label}
                 </button>
@@ -679,13 +841,15 @@ export function GameShell({ def }: { def: GameDef }) {
             </div>
           )}
           {hud.meter && <MeterBar meter={hud.meter} />}
+          {def.pointerLock && !locked && !hud.menu && <div className="aim-hint">Click to aim</div>}
+          {hud.menu && <GameMenuPanel menu={hud.menu} onClose={lockPointer} />}
           <div className="stick" ref={stickRef} aria-hidden>
             <span />
           </div>
           {hint && (
             <div className="swipe-hint" aria-hidden>
               <div className="swipe-hand" />
-              <p>{def.look3d ? (stick ? "Left side: move • Right side: look around" : "Swipe left side • Drag right side to look around") : stick ? "Drag to move" : "Swipe anywhere"}</p>
+              <p>{def.control === "tap" ? "Tap a stove to cook, tap a customer to serve" : def.pad === "drive" ? "Steer with ◀ ▶, drive with the pedals" : def.look3d ? (stick ? "Left thumb: move • Right thumb: look • Use both at once" : "Swipe left side • Drag right side to look around") : stick ? "One thumb drags to move • Tap with the other" : "Swipe anywhere, with one or two thumbs"}</p>
               <ul>
                 {def.gestures.map(([g, t]) => (
                   <li key={g}>
@@ -712,6 +876,7 @@ export function GameShell({ def }: { def: GameDef }) {
               <span>{def.titleAccent}</span>
             </h1>
             <p className="tagline">{def.tagline}</p>
+            {def.setup?.map((g) => <SetupRow key={g.key} group={g} />)}
             <button type="button" className="play-btn" onClick={start} autoFocus>
               ▶ PLAY
             </button>
@@ -777,7 +942,15 @@ export function GameShell({ def }: { def: GameDef }) {
             <h2 id="paused-title" className="headline">
               PAUSED
             </h2>
-            <button type="button" className="play-btn" onClick={() => go("playing")} autoFocus>
+            <button
+              type="button"
+              className="play-btn"
+              onClick={() => {
+                go("playing");
+                lockPointer();
+              }}
+              autoFocus
+            >
               ▶ RESUME
             </button>
             <div className="home-actions">
@@ -804,7 +977,6 @@ export function GameShell({ def }: { def: GameDef }) {
               {def.crashTitle}
             </h2>
             <p className="reason">{def.crashText[crash]}</p>
-            <div className="countdown" style={{ animationDuration: `${LIFELINE_DECISION_TIME}s` }} aria-hidden />
             {hud.lifelines > 0 ? (
               <button type="button" className="play-btn lifeline-btn" onClick={spendLifeline} autoFocus>
                 ♥ USE LIFELINE <small>({hud.lifelines} left)</small>
@@ -832,14 +1004,14 @@ export function GameShell({ def }: { def: GameDef }) {
             {result.newBest ? <p className="new-best">New best score!</p> : <p className="best">Best: {best.toLocaleString()}</p>}
             <dl className="stats">
               <div>
-                <dt>{def.resultLabels?.[0] ?? "Distance"}</dt>
+                <dt>{result.labels[0]}</dt>
                 <dd>
                   {result.distance.toLocaleString()}
-                  {def.resultUnit ?? " m"}
+                  {result.unit}
                 </dd>
               </div>
               <div>
-                <dt>{def.resultLabels?.[1] ?? "Coins"}</dt>
+                <dt>{result.labels[1]}</dt>
                 <dd>{result.coins}</dd>
               </div>
             </dl>
@@ -876,5 +1048,61 @@ function MeterBar({ meter }: { meter: Meter }) {
         ))}
       </span>
     </div>
+  );
+}
+
+/** A game's own shop, over the play view. Buttons work with mouse, touch and keyboard (1-9 buy, Enter continues). */
+function GameMenuPanel({ menu, onClose }: { menu: GameMenu; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const n = Number(e.key);
+      if (n >= 1 && n <= menu.items.length && menu.items[n - 1].state === "buy") {
+        e.preventDefault();
+        menu.buy(menu.items[n - 1].id);
+      } else if (e.code === "Enter") {
+        e.preventDefault();
+        menu.close();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [menu, onClose]);
+  return (
+    <section className="overlay game-menu" aria-labelledby="menu-title" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="panel">
+        <h2 id="menu-title" className="headline">
+          {menu.title}
+        </h2>
+        {menu.subtitle && <p className="reason">{menu.subtitle}</p>}
+        <ul className="menu-items">
+          {menu.items.map((it, i) => (
+            <li key={it.id} className={`menu-item ${it.state}`}>
+              <div className="menu-text">
+                <b>
+                  <kbd>{i + 1}</kbd> {it.title}
+                </b>
+                {it.level && <span className="menu-level">{it.level}</span>}
+                <small>{it.desc}</small>
+              </div>
+              <button type="button" className="ghost-btn" disabled={it.state !== "buy"} onClick={() => menu.buy(it.id)}>
+                {it.state === "owned" ? "✔ Owned" : `₹${it.price}`}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <button
+          type="button"
+          className="play-btn"
+          onClick={() => {
+            menu.close();
+            onClose();
+          }}
+          autoFocus
+        >
+          {menu.closeLabel}
+        </button>
+      </div>
+    </section>
   );
 }

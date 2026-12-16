@@ -21,7 +21,12 @@ export type Sound =
   | "whistle"
   | "level"
   | "hit"
-  | "cheer";
+  | "cheer"
+  | "shot"
+  | "reload"
+  | "empty"
+  | "hurt"
+  | "go";
 
 /** One spoken line, e.g. a station announcement. lang is a BCP 47 tag like "hi-IN". */
 export interface Speech {
@@ -34,6 +39,28 @@ export interface ArcadeEvents {
   onCrash?: (reason: string) => void;
   /** Announcements, read out with the device's speech voices. */
   onSpeak?: (lines: Speech[]) => void;
+}
+
+/** One thing to buy in a game's in-run shop. */
+export interface MenuItem {
+  id: string;
+  title: string;
+  desc: string;
+  price: number;
+  /** "buy": can buy now; "poor": not enough money; "owned": done (or at its top level). */
+  state: "buy" | "poor" | "owned";
+  /** Small text such as "Level 1/3". */
+  level?: string;
+}
+
+/** A shop or choice screen the game opens itself (between days, say). The game is frozen while it is open. */
+export interface GameMenu {
+  title: string;
+  subtitle?: string;
+  items: MenuItem[];
+  buy(id: string): void;
+  close(): void;
+  closeLabel: string;
 }
 
 /** What the shared game shell needs from every game engine. */
@@ -58,6 +85,12 @@ export interface ArcadeGame {
   look?(yaw: number, pitch: number): void;
   /** Train rumble loudness, 0..1, polled every frame. */
   readonly rumble?: number;
+  /** Car engine for racing games, polled every frame: throttle load and rpm, each 0..1. */
+  readonly engine?: { load: number; rpm: number };
+  /** An open shop or choice screen; the shell shows it and frees the mouse. */
+  readonly menu?: GameMenu | null;
+  /** A button or key held down (true) or let go (false), for actions that repeat while held (auto-fire, aim). */
+  hold?(action: Action, down: boolean): void;
 }
 
 /** Engine coordinates to screen pixels, for drawing 2D labels over a 3D scene. */
@@ -69,6 +102,21 @@ export interface Scene3D<G extends ArcadeGame = ArcadeGame> {
   render(game: G, clock: number, dt: number): void;
   project: Project;
   dispose(): void;
+}
+
+export interface SetupChoice {
+  id: string;
+  label: string;
+  /** One short line under the choices when it is picked. */
+  note?: string;
+}
+
+/** One row of choices on a game's title screen; `pref` keeps the picked index. */
+export interface SetupGroup {
+  key: string;
+  label: string;
+  choices: SetupChoice[];
+  pref: ReturnType<typeof storedNumber>;
 }
 
 export interface Meter {
@@ -102,14 +150,23 @@ export interface GameDef<G extends ArcadeGame = ArcadeGame> {
   keys: [keys: string[], text: string][];
   gestures: [gesture: string, text: string][];
   best: ReturnType<typeof storedNumber>;
-  create(events: ArcadeEvents, ghost: boolean): G;
+  /** setup: the player's choices on the title screen (see `setup`), by group key. */
+  create(events: ArcadeEvents, ghost: boolean, setup?: Record<string, string>): G;
+  /** Choices on the title screen, such as mode and car. Each is remembered on the device. */
+  setup?: SetupGroup[];
   makeView(w: number, h: number): View;
   render(ctx: Ctx, view: View, game: G, clock: number): void;
   meter?(game: G): Meter | null;
-  /** "swipe" (default): lane games. "stick": free movement with keys or a drag joystick (Slam Night). */
-  control?: "swipe" | "stick";
+  /** "swipe" (default): lane games. "stick": free movement with keys or a drag joystick (Slam Night). "tap": the game handles taps itself (see `tap`). */
+  control?: "swipe" | "stick" | "tap";
+  /** Tap games: a tap or click at (x, y) in CSS pixels of the game view. */
+  tap?(game: G, x: number, y: number, view: View): void;
+  /** Extra keyboard keys while playing (KeyboardEvent.code). Return true when the key was used. */
+  onKey?(game: G, code: string): boolean;
   /** Labels for the two numbers on the game-over screen (defaults: Distance, Coins). */
   resultLabels?: [string, string];
+  /** Results that depend on the run (for games with several modes). Overrides resultLabels and resultUnit. */
+  resultText?(game: G): { labels: [string, string]; unit: string };
   /** Unit after the first result number (default " m"). */
   resultUnit?: string;
   /** "minimal": the game draws its own HUD; the shell shows only the pause button. */
@@ -121,6 +178,12 @@ export interface GameDef<G extends ArcadeGame = ArcadeGame> {
   look3d?: boolean;
   /** Camera zoom: mouse wheel, pinch, or the + / - keys call game.zoomBy. */
   zoomable?: boolean;
+  /** "drive": on-screen steering arrows bottom left, pedals bottom right (driving sims). Default: a 2x2 pad. */
+  pad?: "drive";
+  /** First-person mouse aim: clicking the game locks the pointer, mouse moves call game.look, left button holds "punch", right button holds "special". */
+  pointerLock?: boolean;
+  /** false: no lifelines; the run ends at the first onCrash (races, matches). Default true. */
+  revives?: boolean;
   /** On-screen action buttons (touch screens) and their keyboard keys (KeyboardEvent.code). */
   /** touch: false makes a keyboard-only binding with no on-screen button. */
   buttons?: { action: Action; label: string; keys: string[]; touch?: boolean }[];

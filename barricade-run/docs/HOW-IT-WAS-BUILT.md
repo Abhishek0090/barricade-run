@@ -449,8 +449,7 @@ const go = useCallback((next: Screen) => {
 next screen: `"crashed"` (lifeline offer) if any lifelines remain, otherwise `finish()`, which saves a new
 best score and shows `"over"`.
 
-A `useEffect` on the `"crashed"` screen sets a 6 s timer (`LIFELINE_DECISION_TIME`) that calls `finish()`
-if the player doesn't act. A CSS bar drains over the same duration.
+The `"crashed"` screen has no timer: it waits until the player uses a lifeline or gives up.
 
 ### 7.4 The render loop
 
@@ -505,12 +504,10 @@ Plain CSS, no framework. Main pieces:
 - `.hud` shows score, coins, hearts and the pause button. `.chase-banner` flashes "POLICE ON YOUR TAIL!".
 - `.touch-controls` is a diamond of four buttons on the right side. A `(pointer: coarse)` media query
   shows it only on touch devices.
-- `.overlay` and `.panel` style every menu screen. `.ticker` is the scrolling "BREAKING" news strip on the
+- `.overlay` and `.panel` style every menu screen. `.ticker` is the still "BREAKING" news strip (scrollable by hand) on the
   home screen.
-- `.countdown` uses a `drain` keyframe animation whose duration is set inline from
-  `LIFELINE_DECISION_TIME`.
 - `@media (max-height: 560px)` compacts the panels for phones in landscape.
-- `@media (prefers-reduced-motion: reduce)` stops the pulsing, siren and ticker animations.
+- `@media (prefers-reduced-motion: reduce)` stops the pulsing and siren animations.
 
 ## Step 9: PWA: install and offline play
 
@@ -624,7 +621,6 @@ All values are in `src/game/constants.ts` unless noted.
 | Chase window after a stumble | `CHASE_TIME` | 6 s |
 | Free lifelines per run | `FREE_LIFELINES` | 1 |
 | Maximum lifelines | `MAX_LIFELINES` | 3 |
-| Time to decide on a lifeline | `LIFELINE_DECISION_TIME` | 6 s |
 | Protection after revive | `INVULN_TIME` | 2.5 s |
 | Time to reach full difficulty | `difficulty` getter in `engine.ts` | 120 s |
 | Heart spawn chance | `spawnCoins` in `engine.ts` | 4% per coin line |

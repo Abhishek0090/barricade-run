@@ -384,6 +384,9 @@ export async function createDriveScene(canvas: HTMLCanvasElement): Promise<Scene
     dispose() {
       disposeTree(scene);
       renderer.dispose();
+      // Free the GPU context now when the page is gone (otherwise each visit to the hub and back leaves one
+      // alive until GC). Not while the canvas is still mounted: React dev mode remounts and reuses it.
+      if (!renderer.domElement.isConnected) renderer.forceContextLoss();
     },
   };
 }
