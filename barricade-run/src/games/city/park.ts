@@ -1,7 +1,9 @@
 import { FREE_LIFELINES } from "../shared/constants";
 import type { Action, ArcadeEvents, ArcadeGame } from "../shared/types";
 
-import { type CarSpec, carById } from "./constants";
+import { CAMS, type CarSpec, carById } from "./constants";
+import { Dashboard } from "./engine";
+import { selectedCar } from "./progress";
 
 /**
  * City Rush parking mission: drive into a car park and stop inside the green bay, lined up, without touching
@@ -195,6 +197,8 @@ export class ParkGame implements ArcadeGame {
   readonly chaseT = 0;
   readonly ghost = false;
   readonly car: CarSpec;
+  readonly night: boolean;
+  readonly dashboard = new Dashboard();
   time = 0;
   level: Level;
   /** Levels parked. */
@@ -212,8 +216,8 @@ export class ParkGame implements ArcadeGame {
   gear: 1 | -1 = 1;
   gas = 0;
   braking = false;
-  /** 0 cockpit, 1 behind the car, 2 from above. Starts behind: easier to judge the bay. */
-  cam = 1;
+  /** Index into CAMS. Starts behind the car: easier to judge the bay. */
+  cam = 2;
   /** 0..1: how long you have held still inside the bay. */
   holdT = 0;
   inBay = false;
@@ -230,7 +234,9 @@ export class ParkGame implements ArcadeGame {
     private events: ArcadeEvents = {},
     setup: Record<string, string> = {},
   ) {
-    this.car = carById(setup.car);
+    this.car = setup.car ? carById(setup.car) : selectedCar();
+    this.night = setup.night === "1";
+    this.dashboard.lights = this.night;
     this.level = buildLevel(1, this.car);
     this.timeLeft = this.level.time;
     this.placeAtStart();
@@ -248,6 +254,15 @@ export class ParkGame implements ArcadeGame {
 
   get coins() {
     return this.level.n;
+  }
+
+  get camName() {
+    return CAMS[this.cam];
+  }
+
+  /** Garage coins this run has earned. */
+  get coinsEarned() {
+    return this.parked * 40;
   }
 
   get kmh() {
@@ -274,9 +289,18 @@ export class ParkGame implements ArcadeGame {
 
   input(action: Action) {
     if (this.status !== "running") return;
-    if (action === "special") this.cam = (this.cam + 1) % 3;
+    if (action === "special") this.cam = (this.cam + 1) % CAMS.length;
     else if (action === "grab") this.events.onSound?.("horn");
     else if (action === "kick") this.shiftGear(this.gear === 1 ? -1 : 1);
+  }
+
+  dash(id: string) {
+    if (this.status !== "running") return;
+    this.dashboard.press(id, () => this.events.onSound?.("tick"));
+  }
+
+  dashOn(id: string) {
+    return this.dashboard.on(id);
   }
 
   revive() {
@@ -324,6 +348,7 @@ export class ParkGame implements ArcadeGame {
     this.invulnT = Math.max(0, this.invulnT - dt);
     for (const p of this.popups) p.t -= dt;
     this.popups = this.popups.filter((p) => p.t > 0);
+    this.dashboard.update(dt, () => this.events.onSound?.("tick"));
 
     // Keyboard: W drives forward, S backs up (each picks its gear when you are stopped) or brakes.
     let gasIn = this.held.up;

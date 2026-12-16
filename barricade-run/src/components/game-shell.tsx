@@ -39,6 +39,8 @@ interface Hud {
   lifelines: number;
   chase: boolean;
   meter: Meter | null;
+  /** Which dashboard switches are on, in GameDef.dash order. */
+  dash: boolean[];
 }
 
 interface Result {
@@ -48,6 +50,8 @@ interface Result {
   newBest: boolean;
   labels: [string, string];
   unit: string;
+  /** Extra line from the game (coins earned...). */
+  extra: string | null;
 }
 
 /** The player's title-screen choices, as group key -> choice id. */
@@ -107,7 +111,7 @@ function speak(lines: Speech[]) {
     synth.speak(u);
   }
 }
-const EMPTY_HUD: Hud = { menu: null, tick: 0, score: 0, coins: 0, distance: 0, lifelines: 1, chase: false, meter: null };
+const EMPTY_HUD: Hud = { menu: null, tick: 0, score: 0, coins: 0, distance: 0, lifelines: 1, chase: false, meter: null, dash: [] };
 /** Pixels of drag for full speed on the floating joystick. */
 const STICK_PX = 56;
 
@@ -155,6 +159,7 @@ export function GameShell({ def }: { def: GameDef }) {
   const stickRef = useRef<HTMLDivElement>(null);
   const heldRef = useRef(new Set<string>());
   const stick = def.control === "stick";
+  const TitleUi = def.titleUi;
   const mainRef = useRef<HTMLElement>(null);
   /** Mouse is captured for first-person aim (pointerLock games). */
   const [locked, setLocked] = useState(false);
@@ -232,6 +237,7 @@ export function GameShell({ def }: { def: GameDef }) {
       lifelines: g.lifelines,
       chase: g.chaseT > 0,
       meter: def.meter?.(g) ?? null,
+      dash: def.dash?.map((d) => !!g.dashOn?.(d.id)) ?? [],
     }),
     [def],
   );
@@ -246,7 +252,7 @@ export function GameShell({ def }: { def: GameDef }) {
       reportBest(score);
     }
     const text = def.resultText?.(g) ?? { labels: def.resultLabels ?? ["Distance", "Coins"], unit: def.resultUnit ?? " m" };
-    setResult({ score, coins: g.coins, distance: Math.floor(g.distance), newBest, labels: text.labels, unit: text.unit });
+    setResult({ score, coins: g.coins, distance: Math.floor(g.distance), newBest, labels: text.labels, unit: text.unit, extra: def.onFinish?.(g) ?? null });
     sfxRef.current?.setSiren(false);
     go("over");
     // Only where an ad SDK exists (YouTube Playables); the website has no ads.
@@ -517,6 +523,12 @@ export function GameShell({ def }: { def: GameDef }) {
         if (def.zoomable && ["Equal", "Minus", "NumpadAdd", "NumpadSubtract"].includes(e.code)) {
           e.preventDefault();
           gameRef.current?.zoomBy?.(e.code === "Equal" || e.code === "NumpadAdd" ? 1.15 : 1 / 1.15);
+          return;
+        }
+        const sw = def.dash?.find((d) => d.keys.includes(e.code));
+        if (sw) {
+          e.preventDefault();
+          if (!e.repeat) gameRef.current?.dash?.(sw.id);
           return;
         }
         if (def.onKey && gameRef.current && def.onKey(gameRef.current, e.code)) {
@@ -840,6 +852,33 @@ export function GameShell({ def }: { def: GameDef }) {
               ))}
             </div>
           )}
+          {def.dash && (
+            <div className="dash-row" role="group" aria-label="Dashboard">
+              {def.dash.map((d, i) => {
+                const on = !!hud.dash[i];
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    title={`${d.title} (${d.keys.map((k) => k.replace("Key", "")).join(" / ")})`}
+                    aria-label={d.title}
+                    aria-pressed={on}
+                    className={`dash-btn dash-${d.id}${on ? " on" : ""}${on && d.blink ? " blink" : ""}`}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      const g = gameRef.current;
+                      if (!g) return;
+                      g.dash?.(d.id);
+                      setHud(readHud(g));
+                    }}
+                  >
+                    {d.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {hud.meter && <MeterBar meter={hud.meter} />}
           {def.pointerLock && !locked && !hud.menu && <div className="aim-hint">Click to aim</div>}
           {hud.menu && <GameMenuPanel menu={hud.menu} onClose={lockPointer} />}
@@ -869,15 +908,16 @@ export function GameShell({ def }: { def: GameDef }) {
               <span aria-hidden>‹</span> All games
             </Link>
           )}
-          <div className="panel">
+          <div className={TitleUi ? "panel wide" : "panel"}>
             <p className="eyebrow">{def.eyebrow}</p>
             <h1 id="title" className="title">
               {def.title}
               <span>{def.titleAccent}</span>
             </h1>
             <p className="tagline">{def.tagline}</p>
-            {def.setup?.map((g) => <SetupRow key={g.key} group={g} />)}
-            <button type="button" className="play-btn" onClick={start} autoFocus>
+            {TitleUi ? <TitleUi /> : def.setup?.map((g) => <SetupRow key={g.key} group={g} />)}
+            {/* A tall title panel (garage) opens at the top; Enter still starts the game. */}
+            <button type="button" className="play-btn" onClick={start} autoFocus={!TitleUi}>
               ▶ PLAY
             </button>
             <p className="key-hint">or press Enter</p>
@@ -1002,6 +1042,7 @@ export function GameShell({ def }: { def: GameDef }) {
             {crash && <p className="reason">{def.crashText[crash]}</p>}
             <p className="final-score">{result.score.toLocaleString()}</p>
             {result.newBest ? <p className="new-best">New best score!</p> : <p className="best">Best: {best.toLocaleString()}</p>}
+            {result.extra && <p className="result-extra">{result.extra}</p>}
             <dl className="stats">
               <div>
                 <dt>{result.labels[0]}</dt>

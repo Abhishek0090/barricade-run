@@ -144,6 +144,7 @@ export class Sfx {
       this.tone("sawtooth", 260, 120, 0.18, 0.15);
     },
     go: () => this.tone("square", 880, 880, 0.45, 0.16),
+    tick: () => this.tone("square", 1900, 1700, 0.018, 0.05),
   };
 
   private engineNode: { osc: OscillatorNode; sub: OscillatorNode; gain: GainNode; filter: BiquadFilterNode } | null = null;

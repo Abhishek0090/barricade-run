@@ -73,7 +73,7 @@ createRoot(document.getElementById("root")).render(<GameShell def={${g.def}} />)
     outfile: join(dir, "game.js"),
     define: { "process.env.NODE_ENV": '"production"' },
     alias: { "next/link": join(root, "src/platform/link-shim.tsx") },
-    loader: { ".png": "dataurl" },
+    loader: { ".png": "dataurl", ".jpg": "dataurl" },
     logLevel: "warning",
   });
   writeFileSync(

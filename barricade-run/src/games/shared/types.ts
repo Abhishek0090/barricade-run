@@ -1,3 +1,5 @@
+import type { ComponentType } from "react";
+
 import type { storedNumber } from "@/lib/stored";
 
 import type { Ctx, View } from "./scene";
@@ -26,7 +28,9 @@ export type Sound =
   | "reload"
   | "empty"
   | "hurt"
-  | "go";
+  | "go"
+  /** Indicator relay click. */
+  | "tick";
 
 /** One spoken line, e.g. a station announcement. lang is a BCP 47 tag like "hi-IN". */
 export interface Speech {
@@ -91,6 +95,10 @@ export interface ArcadeGame {
   readonly menu?: GameMenu | null;
   /** A button or key held down (true) or let go (false), for actions that repeat while held (auto-fire, aim). */
   hold?(action: Action, down: boolean): void;
+  /** A dashboard switch (see GameDef.dash) was pressed. */
+  dash?(id: string): void;
+  /** Whether a dashboard switch is on, for its button. */
+  dashOn?(id: string): boolean;
 }
 
 /** Engine coordinates to screen pixels, for drawing 2D labels over a 3D scene. */
@@ -187,4 +195,20 @@ export interface GameDef<G extends ArcadeGame = ArcadeGame> {
   /** On-screen action buttons (touch screens) and their keyboard keys (KeyboardEvent.code). */
   /** touch: false makes a keyboard-only binding with no on-screen button. */
   buttons?: { action: Action; label: string; keys: string[]; touch?: boolean }[];
+  /** Dashboard switches (indicators, lights...): a row of small toggle buttons while playing, plus their keys. */
+  dash?: DashSwitch[];
+  /** Title-screen panel drawn in place of the setup chips (a garage, mission cards...). */
+  titleUi?: ComponentType;
+  /** Called once when a run ends; the returned line is shown on the results screen (coins earned...). */
+  onFinish?(game: G): string | null;
+}
+
+export interface DashSwitch {
+  id: string;
+  label: string;
+  /** Tooltip and accessible name. */
+  title: string;
+  keys: string[];
+  /** Blinks while on (indicators, hazard). */
+  blink?: boolean;
 }
