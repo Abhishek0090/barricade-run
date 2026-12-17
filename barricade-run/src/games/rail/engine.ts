@@ -98,7 +98,7 @@ export interface Trolley {
 
 const LANES: Track[] = [-1, 0, 1];
 
-/** Rail Roko rules. Rendering lives in render.ts. */
+/** Rail Dash rules. Rendering lives in render.ts. */
 export class RailGame implements ArcadeGame {
   status: "running" | "crashed" = "running";
   time = 0;

@@ -1,7 +1,7 @@
 # How Barricade Run Was Built
 
 > **Version 2 (Barricade Arcade, by Abhishek Pal):** the project is now a hub with three games. The
-> runner described below lives in `src/games/runner/`, the code it shares with Barricade Drive and Rail Roko
+> runner described below lives in `src/games/runner/`, the code it shares with Barricade Drive and Rail Dash
 > (projection, crowd, police props, audio) moved to `src/games/shared/`, and the React component became the
 > generic `src/components/game-shell.tsx`. The on-screen touch pad was removed in favour of swipes. The
 > concepts below still apply; see README.md for the current file map.
@@ -103,7 +103,7 @@ export const CAM_BACK = 6;        // camera distance behind the player
 ```
 
 The file also holds every gameplay number (gravity, jump speed, speed ramp, chase timer, lifelines),
-the obstacle sizes, and the protest text: placard slogans, street banners and billboard headlines in
+the obstacle sizes, and the crowd text: sign slogans, street banners and billboard headlines in
 English, Hinglish and Hindi. Keeping these in one file means balancing the game never requires reading
 engine code. See the [tuning cheat sheet](#tuning-cheat-sheet).
 

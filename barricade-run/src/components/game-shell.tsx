@@ -12,6 +12,7 @@ import {
   firstFrameReady,
   gameReady,
   hostAudioEnabled,
+  breakAd,
   maybeShowInterstitial,
   onHostAudioChange,
   onHostPause,
@@ -22,6 +23,7 @@ import {
   saveLoaded,
   setGameplay,
   showRewardedAd,
+  startBreak,
 } from "@/platform/host";
 
 import { useInstallPrompt, useIosInstallHint } from "./pwa";
@@ -173,6 +175,9 @@ export function GameShell({ def }: { def: GameDef }) {
   const [adBusy, setAdBusy] = useState(false);
   /** One ad-earned extra life per run. */
   const rewardUsedRef = useRef(false);
+  /** An ad is on screen: the game loop stands still and the sound is off. */
+  const adRef = useRef(false);
+  const startingRef = useRef(false);
   const hintShown = useRef(false);
   const best = def.best.useValue();
   const muted = mutedPref.useValue() === 1;
@@ -266,14 +271,41 @@ export function GameShell({ def }: { def: GameDef }) {
     }
   }, [def, go]);
 
-  const start = useCallback(() => {
+  /** Runs one ad with the game frozen and silent (games platforms only). */
+  const runAd = useCallback(async (show: () => Promise<unknown>) => {
+    adRef.current = true;
+    setAdBusy(true);
+    // Platforms want gameplay stopped for the length of an ad.
+    setGameplay(false);
+    sfxRef.current?.suspend();
+    if (typeof window !== "undefined") window.speechSynthesis?.cancel();
+    try {
+      await show();
+    } finally {
+      adRef.current = false;
+      sfxRef.current?.resume();
+      setAdBusy(false);
+      setGameplay(screenRef.current === "playing");
+    }
+  }, []);
+
+  const start = useCallback(async () => {
+    if (startingRef.current) return;
+    startingRef.current = true;
     const s = sfx();
     s.setMuted(soundOff());
+    // Unlocked in the click itself, before any ad, as browsers require.
     s.unlock();
+    // Poki and GameDistribution: their ad break when the player presses Play.
+    if (rewardedAdsAvailable()) await runAd(startBreak);
+    startingRef.current = false;
     const game: ArcadeGame = def.create(
       {
         onSound: s.play,
         onSpeak: speak,
+        onBreak: () => {
+          if (rewardedAdsAvailable()) void runAd(breakAd);
+        },
         onCrash: (reason) => {
           s.setSiren(false);
           setCrash(reason);
@@ -295,7 +327,7 @@ export function GameShell({ def }: { def: GameDef }) {
       hintShown.current = true;
       setHint(true);
     }
-  }, [def, finish, go, lockPointer, readHud, sfx]);
+  }, [def, finish, go, lockPointer, readHud, runAd, sfx]);
 
   const spendLifeline = useCallback(() => {
     if (gameRef.current?.revive()) {
@@ -435,7 +467,7 @@ export function GameShell({ def }: { def: GameDef }) {
       last = now;
       const s = screenRef.current;
       const game = s === "home" ? demoRef.current : gameRef.current;
-      const live = s === "home" || s === "playing";
+      const live = (s === "home" || s === "playing") && !adRef.current;
 
       // Every 90 animated frames: if most ran slower than ~45 fps, drop the resolution one step.
       if (live && !document.hidden && elapsed < 250) {
@@ -483,6 +515,8 @@ export function GameShell({ def }: { def: GameDef }) {
     // Host pause (YouTube) or a hidden tab: stop the loop, sound and speech entirely until resumed.
     const offHost = onHostPause(
       () => {
+        // Our own ad break already froze the game; the platform pausing for that ad is not a player pause.
+        if (adRef.current) return;
         pause();
         hostPaused = true;
         cancelAnimationFrame(raf);
@@ -578,7 +612,7 @@ export function GameShell({ def }: { def: GameDef }) {
       // Let focused buttons and links handle their own Enter/Space.
       if (e.repeat || (e.target instanceof HTMLElement && e.target.closest("button, a"))) return;
       const confirm = e.code === "Enter" || e.code === "Space";
-      if ((s === "home" || s === "over") && confirm) start();
+      if ((s === "home" || s === "over") && confirm) void start();
       else if (s === "paused" && (confirm || e.code === "KeyP" || e.code === "Escape")) {
         go("playing");
         lockPointer();
@@ -917,7 +951,7 @@ export function GameShell({ def }: { def: GameDef }) {
             <p className="tagline">{def.tagline}</p>
             {TitleUi ? <TitleUi /> : def.setup?.map((g) => <SetupRow key={g.key} group={g} />)}
             {/* A tall title panel (garage) opens at the top; Enter still starts the game. */}
-            <button type="button" className="play-btn" onClick={start} autoFocus={!TitleUi}>
+            <button type="button" className="play-btn" onClick={() => void start()} disabled={adBusy} autoFocus={!TitleUi}>
               ▶ PLAY
             </button>
             <p className="key-hint">or press Enter</p>
@@ -994,7 +1028,7 @@ export function GameShell({ def }: { def: GameDef }) {
               ▶ RESUME
             </button>
             <div className="home-actions">
-              <button type="button" className="ghost-btn" onClick={start}>
+              <button type="button" className="ghost-btn" onClick={() => void start()} disabled={adBusy}>
                 ↻ Restart
               </button>
               {!PLAYABLES_BUILD && (
@@ -1008,6 +1042,12 @@ export function GameShell({ def }: { def: GameDef }) {
             </div>
           </div>
         </section>
+      )}
+
+      {adBusy && (
+        <div className="ad-curtain" role="status" aria-live="polite">
+          Advertisement
+        </div>
       )}
 
       {screen === "crashed" && crash && (
@@ -1056,7 +1096,7 @@ export function GameShell({ def }: { def: GameDef }) {
                 <dd>{result.coins}</dd>
               </div>
             </dl>
-            <button type="button" className="play-btn" onClick={start} disabled={adBusy} autoFocus>
+            <button type="button" className="play-btn" onClick={() => void start()} disabled={adBusy} autoFocus>
               ↻ PLAY AGAIN
             </button>
             <div className="home-actions">

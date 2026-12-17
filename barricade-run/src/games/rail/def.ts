@@ -10,13 +10,13 @@ import { makeRailView, renderRail } from "./render";
 export const railDef: GameDef<RailGame> = {
   id: "rail",
   title: "RAIL",
-  titleAccent: "ROKO",
-  eyebrow: "Rail roko • Andolan Junction • Daylight run",
+  titleAccent: "DASH",
+  eyebrow: "Trolley run • Anand Nagar Junction • Daylight",
   tagline:
-    "The protest has stopped the trains. Ride a track trolley out of the city, switch tracks around stopped coaches, oncoming locos and barricades, ring the bell to clear railway police off the line, and duck the police line.",
+    "The line is blocked and you have a track trolley. Ride it out of the city, switch tracks around stopped coaches, oncoming locos and barricades, ring the bell to clear railway police off the line, and duck the police line.",
   blurb: "Daytime trolley ride on a curving line. Switch tracks, ring the bell, duck.",
   color: "#ff5d73",
-  canvasLabel: "Game view: riding a rail trolley through the countryside past protesters",
+  canvasLabel: "Game view: riding a rail trolley through the countryside past crowds",
   chaseText: "RPF ON YOUR TAIL!",
   crashTitle: "DERAILED!",
   overTitle: "STOPPED!",

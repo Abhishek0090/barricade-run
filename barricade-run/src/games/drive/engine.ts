@@ -103,7 +103,7 @@ export class DriveGame implements ArcadeGame {
   obstacles: Obstacle[] = [];
   pickups: Pickup[] = [];
   debris: Debris[] = [];
-  // A thin line of protesters on the verge beyond the guardrail: this is a highway, not the march.
+  // A thin line of onlookers on the verge beyond the guardrail: this is a highway, not a city street.
   crowd = new Crowd({ edge: ROAD_HALF + 1.6, depth: 4, floor: 0, spacing: [2.5, 7], banners: false });
 
   private nextRowZ = 80;

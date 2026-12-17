@@ -33,7 +33,7 @@ export interface Obstacle {
   lane: Lane;
   z: number;
   len: number;
-  /** Extra speed towards the player (oncoming detention buses). */
+  /** Extra speed towards the player (oncoming police buses). */
   vz: number;
   grazed: boolean;
 }

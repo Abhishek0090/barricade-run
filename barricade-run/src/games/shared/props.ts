@@ -1,6 +1,6 @@
 import { box, type Ctx, figure, label, poly, project, shadow, text, type View } from "./scene";
 
-/** Police obstacles shared by the games: barricade, police line, riot police and the detention bus. */
+/** Police obstacles shared by the games: barricade, police line, riot police and the police bus. */
 
 export const BARRICADE = { w: 2.1, h: 1.05, len: 0.5 } as const;
 export const POLICE_LINE = { w: 2.3, h: 2.4, len: 0.3, clearance: 1.15 } as const;
@@ -133,7 +133,7 @@ export function drawOfficer(ctx: Ctx, v: View, x: number, z: number, clock: numb
   ctx.drawImage(lettering, p.x - 0.42 * p.s, p.y - 1.45 * p.s, 0.64 * p.s, 0.46 * p.s);
 }
 
-/** Blue detention bus. `oncoming` buses drive at the player with their headlights on. */
+/** Blue police bus. `oncoming` buses drive at the player with their headlights on. */
 export function drawPoliceBus(ctx: Ctx, v: View, x: number, z: number, len: number, oncoming: boolean, clock: number) {
   const { w, h } = POLICE_BUS;
   const z1 = z + len;

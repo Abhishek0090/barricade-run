@@ -43,7 +43,7 @@ import {
 } from "./constants";
 import { OBSTACLE, type Obstacle, type Pickup, type RailGame } from "./engine";
 
-/** Rail Roko is the daytime game: out of the city, under a blue sky, past fields and small stations. */
+/** Rail Dash is the daytime game: out of the city, under a blue sky, past fields and small stations. */
 export function makeRailView(w: number, h: number): View {
   return makeView(w, h, {
     height: CAM_H,
@@ -271,8 +271,8 @@ function drawStationBoard(ctx: Ctx, v: View, side: -1 | 1, z: number) {
     c.fillRect(0, 0, w, h);
     c.fillStyle = "#ffd60a";
     c.fillRect(5, 5, w - 10, h - 10);
-    text(c, "आंदोलन जं.", w / 2, h * 0.32, h * 0.3, "#111", w * 0.9);
-    text(c, "ANDOLAN JN.", w / 2, h * 0.7, h * 0.3, "#111", w * 0.9);
+    text(c, "आनंद नगर जं.", w / 2, h * 0.32, h * 0.3, "#111", w * 0.9);
+    text(c, "ANAND NAGAR JN.", w / 2, h * 0.7, h * 0.3, "#111", w * 0.9);
   });
   ctx.drawImage(img, l, a.y, r - l, b.y - a.y);
 }
@@ -486,7 +486,7 @@ function drawTrolley(ctx: Ctx, v: View, game: RailGame, clock: number) {
       ctx.fill();
     }
   }
-  const stencil = label("cart-stencil", 240, 60, (cx, cw, chh) => text(cx, "RAIL ROKO", cw / 2, chh / 2 + 2, chh * 0.62, "#2a1c08", cw * 0.92));
+  const stencil = label("cart-stencil", 240, 60, (cx, cw, chh) => text(cx, "RAIL DASH", cw / 2, chh / 2 + 2, chh * 0.62, "#2a1c08", cw * 0.92));
   ctx.drawImage(stencil, r.l + (r.r - r.l) * 0.15, r.t + (r.b - r.t) * 0.22, (r.r - r.l) * 0.7, (r.b - r.t) * 0.5);
 
   // Brass bell on the rim. Rings spread out from it while it rings; dull while recharging.

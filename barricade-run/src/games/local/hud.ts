@@ -43,7 +43,7 @@ function lateText(s: number): [string, string] {
   return [`${Math.round(s)}s LATE`, s > 60 ? "#ff5d73" : "#ffd447"];
 }
 
-/** Speedometer: 0-120 km/h dial with the line speed marked, digital readout in the middle. */
+/** Speedometer: 0-120 (or 0-160) km/h dial with the line speed marked, digital readout in the middle. */
 function speedo(ctx: Ctx, cx: number, cy: number, r: number, g: LocalGame, clock: number) {
   ctx.fillStyle = "rgba(8, 10, 16, 0.85)";
   ctx.beginPath();
@@ -54,7 +54,8 @@ function speedo(ctx: Ctx, cx: number, cy: number, r: number, g: LocalGame, clock
   ctx.stroke();
   const a0 = Math.PI * 0.75;
   const span = Math.PI * 1.5;
-  const at = (kmh: number) => a0 + (Math.min(120, kmh) / 120) * span;
+  const top = g.maxKmh > 120 ? 160 : 120;
+  const at = (kmh: number) => a0 + (Math.min(top, kmh) / top) * span;
   // Green band up to the limit, red beyond it.
   ctx.lineWidth = 6;
   ctx.strokeStyle = "rgba(76, 217, 100, 0.55)";
@@ -65,9 +66,9 @@ function speedo(ctx: Ctx, cx: number, cy: number, r: number, g: LocalGame, clock
   ctx.beginPath();
   ctx.arc(cx, cy, r - 4, at(g.limit), a0 + span);
   ctx.stroke();
-  for (let k = 0; k <= 120; k += 10) {
+  for (let k = 0; k <= top; k += 10) {
     const a = at(k);
-    const big = k % 20 === 0;
+    const big = k % (top > 120 ? 40 : 20) === 0;
     ctx.strokeStyle = "rgba(255,255,255,0.8)";
     ctx.lineWidth = big ? 2 : 1;
     ctx.beginPath();
@@ -201,7 +202,7 @@ function routeStrip(ctx: Ctx, x: number, y: number, w: number, g: LocalGame) {
 }
 
 /** Precision stop assist: where the cab is against the 12-car marker. */
-function stopAssist(ctx: Ctx, cx: number, y: number, w: number, togo: number) {
+function stopAssist(ctx: Ctx, cx: number, y: number, w: number, togo: number, label: string) {
   const x = cx - w / 2;
   card(ctx, x, y, w, 46, 10);
   const range = 60;
@@ -224,65 +225,8 @@ function stopAssist(ctx: Ctx, cx: number, y: number, w: number, togo: number) {
   ctx.lineTo(tx + 6, y + 14);
   ctx.closePath();
   ctx.fill();
-  const msg = togo >= 0 ? `12-CAR MARKER IN ${togo.toFixed(togo < 20 ? 1 : 0)} m` : `PAST THE MARKER BY ${(-togo).toFixed(1)} m`;
+  const msg = togo >= 0 ? `${label} IN ${togo.toFixed(togo < 20 ? 1 : 0)} m` : `PAST THE MARKER BY ${(-togo).toFixed(1)} m`;
   txt(ctx, msg, x + 10, y + 11, 10, Math.abs(togo) <= 2 ? "#4cd964" : togo < -2 ? "#ff5d73" : "#ffffff", "left", 900, w - 20);
-}
-
-function wrap(ctx: Ctx, s: string, cx: number, y: number, maxW: number, lineH: number) {
-  let line = "";
-  let ly = y;
-  for (const word of s.split(" ")) {
-    const test = line ? `${line} ${word}` : word;
-    if (ctx.measureText(test).width > maxW && line) {
-      ctx.fillText(line, cx, ly);
-      line = word;
-      ly += lineH;
-    } else line = test;
-  }
-  ctx.fillText(line, cx, ly);
-}
-
-function menu(ctx: Ctx, v: View, g: LocalGame) {
-  const small = v.w < 600;
-  const w = Math.min(560, v.w - 24);
-  const h = small ? 330 : 300;
-  const x = (v.w - w) / 2;
-  const y = Math.max(70, (v.h - h) / 2 - 30);
-  card(ctx, x, y, w, h, 18, "rgba(8, 12, 20, 0.86)");
-  txt(ctx, "MOTORMAN DUTY • मोटरमन", v.w / 2, y + 26, 12, "#2ec4b6", "center", 900);
-  txt(ctx, "Kalyan → CSMT", v.w / 2, y + 56, small ? 22 : 26, "#ffffff", "center", 900);
-  const cw = (w - 48) / 2;
-  const ch = small ? 150 : 130;
-  const opts = [
-    { t: "FAST LOCAL", s: "7 halts: Dombivli, Thane, Ghatkopar, Kurla, Dadar, Byculla", tag: "F", c: "#ff9f1c" },
-    { t: "SLOW LOCAL", s: "All 25 halts: every station on the line", tag: "S", c: "#2ec4b6" },
-  ];
-  opts.forEach((o, i) => {
-    const cx = x + 16 + i * (cw + 16);
-    const cy = y + 84;
-    const on = g.pick === i;
-    card(ctx, cx, cy, cw, ch, 14, on ? "rgba(46,196,182,0.18)" : "rgba(255,255,255,0.04)");
-    if (on) {
-      ctx.strokeStyle = o.c;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(cx, cy, cw, ch, 14);
-      ctx.stroke();
-    }
-    ctx.fillStyle = "#0b0b0b";
-    ctx.beginPath();
-    ctx.roundRect(cx + 12, cy + 12, cw - 24, 30, 6);
-    ctx.fill();
-    mono(ctx, `CSMT  ${o.tag}`, cx + cw / 2, cy + 28, 16, LED, "center");
-    txt(ctx, o.t, cx + cw / 2, cy + 60, small ? 14 : 16, "#fff", "center", 900);
-    ctx.font = `600 ${small ? 10 : 11}px ${FONT}`;
-    ctx.fillStyle = DIM;
-    ctx.textAlign = "center";
-    wrap(ctx, o.s, cx + cw / 2, cy + 84, cw - 20, 15);
-  });
-  const hy = y + h - 58;
-  txt(ctx, "Stop at the 12-car marker • Obey signals and speed boards • Keep time", v.w / 2, hy, small ? 10 : 12, "#e6e6e6", "center", 700, w - 24);
-  txt(ctx, small ? "BRAKE ▼ switches • POWER ▲ starts the duty" : "ENTER or SPACE to start  •  ← → switch  •  ↑ ↓ notch  •  H horn  •  C view", v.w / 2, hy + 24, small ? 11 : 12, "#ffd447", "center", 800, w - 24);
 }
 
 function report(ctx: Ctx, v: View, g: LocalGame) {
@@ -302,7 +246,7 @@ function report(ctx: Ctx, v: View, g: LocalGame) {
   ctx.stroke();
   txt(ctx, r.grade, x + w - 46, y + 47, 26, gradeColor, "center", 900);
   r.lines.forEach((l, i) => txt(ctx, l, x + 20, y + 84 + i * 30, 13, i === 3 ? "#ffd447" : "#ffffff", "left", 700, w - 40));
-  const back = g.up ? "Kalyan" : "CSMT";
+  const back = g.routeDef.stations[g.up ? 0 : g.routeDef.stations.length - 1].en;
   if (g.phaseT > 1.5) txt(ctx, `Press ENTER or SPACE (or POWER) for the return duty to ${back}`, v.w / 2, y + h - 22, 12, "#7ee0d2", "center", 800, w - 24);
 }
 
@@ -311,10 +255,6 @@ export function drawLocalHud(ctx: Ctx, v: View, g: LocalGame, clock: number) {
   if (g.ghost) return;
   const small = v.w < 600;
   const pad = 12;
-  if (g.phase === "select") {
-    menu(ctx, v, g);
-    return;
-  }
 
   if (g.overspeed) {
     const k = 0.25 + Math.abs(Math.sin(clock * 8)) * 0.3;
@@ -355,7 +295,27 @@ export function drawLocalHud(ctx: Ctx, v: View, g: LocalGame, clock: number) {
   mono(ctx, fmtClock(g.clock), cx + cw / 2, pad + 23, small ? 15 : 18, LED, "center");
   txt(ctx, `PAX ${g.passengers.toLocaleString()}`, cx + 10, pad + 52, small ? 11 : 13, "#ffffff", "left", 800, cw - 20);
   txt(ctx, `★ ${g.score.toLocaleString()}`, cx + 10, pad + 72, small ? 11 : 13, "#ffd447", "left", 900, cw - 20);
-  if (!small) txt(ctx, g.fast ? "FAST" : "SLOW", cx + cw - 10, pad + 72, 10, g.fast ? "#ff9f1c" : "#2ec4b6", "right", 900);
+  if (!small) txt(ctx, g.emu ? (g.fast ? "FAST" : "SLOW") : g.vehicles[0].label, cx + cw - 10, pad + 72, 10, g.fast ? "#ff9f1c" : "#2ec4b6", "right", 900);
+
+  // Locomotive trains: the gradient under the train, the bankers, and the tonnage.
+  if (!g.emu && g.phase !== "done") {
+    const gr = g.grade;
+    const items: [string, string][] = [];
+    if (Math.abs(gr) > 0.0015) items.push([`${gr > 0 ? "▲" : "▼"} 1 in ${Math.round(1 / Math.abs(gr))}`, gr > 0 ? "#ffb870" : "#7ee0d2"]);
+    if (g.banker) items.push(["BANKERS PUSHING", "#4cd964"]);
+    if (g.inTunnel()) items.push(["TUNNEL", "#cfd6dc"]);
+    items.push([`${Math.round(g.mass)} t`, DIM]);
+    ctx.font = `900 11px ${FONT}`;
+    let ix = cx + cw;
+    const iy = small ? v.h * 0.34 : pad + nh + 8;
+    for (const [label, color] of items.reverse()) {
+      const w = ctx.measureText(label).width + 18;
+      ix -= w;
+      card(ctx, ix, iy, w, 24, 12);
+      txt(ctx, label, ix + w / 2, iy + 12, 11, color, "center", 900);
+      ix -= 6;
+    }
+  }
 
   // Route strip: across the top on wide screens, under the cards on phones.
   const rw = small ? v.w - pad * 2 : Math.min(620, cx - nw - pad * 4);
@@ -401,7 +361,7 @@ export function drawLocalHud(ctx: Ctx, v: View, g: LocalGame, clock: number) {
       txt(ctx, "GUARD: READY ✓", v.w / 2, dy + 17, 15, "#4cd964", "center", 900);
       txt(ctx, small ? "Tap POWER ▲ to depart" : "Press ENTER or SPACE (or ↑) to depart", v.w / 2, dy + 36, 11, "#ffffff", "center", 700);
     } else {
-      txt(ctx, g.doors ? "BOARDING • चढा / उतरा" : "WAIT FOR THE BELL", v.w / 2, dy + 17, 14, "#ffd447", "center", 900);
+      txt(ctx, g.freight ? "BRAKE CHECK • CREW" : g.doors ? "BOARDING • चढा / उतरा" : g.emu ? "WAIT FOR THE BELL" : "WAIT FOR THE GUARD", v.w / 2, dy + 17, 14, "#ffd447", "center", 900);
       txt(ctx, `${Math.max(0, Math.ceil(g.dwellT))} s • keep the brakes on`, v.w / 2, dy + 36, 11, "#ffffff", "center", 700);
     }
   }
@@ -447,7 +407,7 @@ export function drawLocalHud(ctx: Ctx, v: View, g: LocalGame, clock: number) {
       const ay = small ? sigY - 54 : v.h - pad - 46;
       const left = sx + r + 150;
       const acx = small ? v.w / 2 : Math.max(left + aw / 2, Math.min(v.w / 2, v.w - 190 - aw / 2));
-      stopAssist(ctx, acx, ay, aw, togo);
+      stopAssist(ctx, acx, ay, aw, togo, g.emu ? "12-CAR MARKER" : "STOP MARKER");
     }
   }
 

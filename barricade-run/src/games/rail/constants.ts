@@ -1,4 +1,4 @@
-/** Rail Roko tuning. World units are metres; +z points down the line. The trolley rides at z = 0. */
+/** Rail Dash tuning. World units are metres; +z points down the line. The trolley rides at z = 0. */
 
 export const LANE_W = 2.7;
 export type Track = -1 | 0 | 1;

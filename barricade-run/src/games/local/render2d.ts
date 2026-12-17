@@ -2,7 +2,7 @@ import { FONT } from "../shared/constants";
 import { hash } from "../shared/random";
 import type { Ctx, View } from "../shared/scene";
 
-import { type Aspect, BUFFER, CAR_LEN, CARS, type LocalGame, MARKER, PLATFORM_LEN, SCALE } from "./engine";
+import { type Aspect, BUFFER, CAR_LEN, CARS, type LocalGame } from "./engine";
 import { drawLocalHud } from "./hud";
 
 /**
@@ -208,8 +208,8 @@ function renderCab(ctx: Ctx, v: View, g: LocalGame, clock: number) {
   const stations: { i: number; d0: number; d1: number; s: number; big: boolean; terminus: boolean }[] = [];
   route.forEach((st, i) => {
     const p = g.stationPos(i);
-    const d0 = p - PLATFORM_LEN / 2 - g.pos;
-    const d1 = p + PLATFORM_LEN / 2 - g.pos;
+    const d0 = p - g.platformLen / 2 - g.pos;
+    const d1 = p + g.platformLen / 2 - g.pos;
     if (d1 < 2.2 || d0 > FAR) return;
     stations.push({ i, d0: Math.max(2.2, d0), d1: Math.min(FAR, d1), s: platformSide(g, i), big: st.big, terminus: i === route.length - 1 });
   });
@@ -389,7 +389,7 @@ function renderCab(ctx: Ctx, v: View, g: LocalGame, clock: number) {
     const stn = route[st.i];
     const p = g.stationPos(st.i);
     const s = st.s;
-    const roofLen = PLATFORM_LEN * (st.big ? 0.8 : 0.55);
+    const roofLen = g.platformLen * (st.big ? 0.8 : 0.55);
     const r0 = Math.max(2.5, p - roofLen / 2 - g.pos);
     const r1 = p + roofLen / 2 - g.pos;
     const sides = st.big || st.terminus ? [s, -s] : [s];
@@ -433,13 +433,13 @@ function renderCab(ctx: Ctx, v: View, g: LocalGame, clock: number) {
     const frac = crowdFraction(g, st.i);
     const n = Math.round((st.big ? 70 : 40) * frac);
     for (let i = 0; i < n; i++) {
-      const d = p + (hash(i, stn.km * 10) - 0.5) * (PLATFORM_LEN - 30) - g.pos;
+      const d = p + (hash(i, stn.km * 10) - 0.5) * (g.platformLen - 30) - g.pos;
       if (d < 3 || d > 260) continue;
       const x = s * (PLAT_EDGE + 1.6 + hash(i, 7) * 5.5);
       items.push({ d, draw: () => person(ctx, px(x, d), py(PLAT_Y, d), (1.65 * f) / d, Math.floor(hash(i, 3) * 4096)) });
     }
     // 12-car stop marker.
-    const dm = p + MARKER - g.pos;
+    const dm = p + g.marker - g.pos;
     if (dm > 2.5 && dm < 400) {
       items.push({
         d: dm,
@@ -484,7 +484,7 @@ function renderCab(ctx: Ctx, v: View, g: LocalGame, clock: number) {
       });
     }
     if (st.terminus) {
-      const db = p + MARKER + BUFFER + 1.6 - g.pos;
+      const db = p + g.marker + BUFFER + 1.6 - g.pos;
       if (db > 2.5) {
         items.push({
           d: db,
@@ -499,7 +499,7 @@ function renderCab(ctx: Ctx, v: View, g: LocalGame, clock: number) {
         });
       }
       if (stn.en === "CSMT") {
-        const dc = p + MARKER + 70 - g.pos;
+        const dc = p + g.marker + 70 - g.pos;
         if (dc > 3) items.push({ d: dc, draw: () => csmt(ctx, px, py, dc, f) });
       }
     }
@@ -842,8 +842,8 @@ function renderSide(ctx: Ctx, v: View, g: LocalGame, clock: number) {
   const route = g.route;
   route.forEach((st, i) => {
     const p = g.stationPos(i);
-    const a = p - PLATFORM_LEN / 2;
-    const b = p + PLATFORM_LEN / 2;
+    const a = p - g.platformLen / 2;
+    const b = p + g.platformLen / 2;
     if (b < pLeft || a > pRight) return;
     const x0 = sx(a);
     const x1 = sx(b);
@@ -851,7 +851,7 @@ function renderSide(ctx: Ctx, v: View, g: LocalGame, clock: number) {
     ctx.fillRect(x0, gy - PLAT_Y * s, x1 - x0, PLAT_Y * s);
     ctx.fillStyle = "#f5c518";
     ctx.fillRect(x0, gy - PLAT_Y * s, x1 - x0, Math.max(1, 0.12 * s));
-    const roofLen = PLATFORM_LEN * (st.big ? 0.8 : 0.55);
+    const roofLen = g.platformLen * (st.big ? 0.8 : 0.55);
     ctx.fillStyle = "#4d5d74";
     ctx.fillRect(sx(p - roofLen / 2), gy - (PLAT_Y + 4.8) * s, roofLen * s, 0.3 * s);
     ctx.fillStyle = "#2f6b4f";
@@ -859,12 +859,12 @@ function renderSide(ctx: Ctx, v: View, g: LocalGame, clock: number) {
     for (let z = -roofLen / 2 + 15; z < roofLen / 2; z += 38) board(ctx, sx(p + z), gy - (PLAT_Y + 4.3) * s, 3.2 * s, 1.06 * s, st.mr, st.en);
     const n = Math.round((st.big ? 70 : 40) * crowdFraction(g, i));
     for (let k = 0; k < n; k++) {
-      const pp = p + (hash(k, st.km * 10) - 0.5) * (PLATFORM_LEN - 30);
+      const pp = p + (hash(k, st.km * 10) - 0.5) * (g.platformLen - 30);
       if (pp < pLeft || pp > pRight) continue;
       person(ctx, sx(pp), gy - PLAT_Y * s - hash(k, 7) * 0.4 * s, 1.65 * s, Math.floor(hash(k, 3) * 4096));
     }
     // 12-car marker.
-    const mx = sx(p + MARKER);
+    const mx = sx(p + g.marker);
     ctx.fillStyle = "#333";
     ctx.fillRect(mx - 0.05 * s, gy - (PLAT_Y + 2.8) * s, 0.1 * s, 2.8 * s);
     ctx.fillStyle = "#ffd60a";
@@ -877,12 +877,12 @@ function renderSide(ctx: Ctx, v: View, g: LocalGame, clock: number) {
       ctx.fillText("12", mx, gy - (PLAT_Y + 3.3) * s);
     }
     if (i === route.length - 1) {
-      const bx = sx(p + MARKER + BUFFER + 1.6);
+      const bx = sx(p + g.marker + BUFFER + 1.6);
       ctx.fillStyle = "#c1272d";
       ctx.fillRect(bx, gy - 1.6 * s, 1.2 * s, 1.3 * s);
       if (st.en === "CSMT") {
         // The heritage building beyond the buffers.
-        const cx0 = sx(p + MARKER + 40);
+        const cx0 = sx(p + g.marker + 40);
         ctx.fillStyle = "#c9a27a";
         ctx.fillRect(cx0, gy - 20 * s, 90 * s, 20 * s);
         ctx.fillStyle = "#8a9a8a";
@@ -945,16 +945,19 @@ function renderSide(ctx: Ctx, v: View, g: LocalGame, clock: number) {
   // Your train, front to the right.
   const load = g.passengers;
   const hang = load > 2600 ? 3 : load > 1500 ? 2 : load > 700 ? 1 : 0;
-  profileTrain(ctx, sx, gy, s, g.pos - CARS * CAR_LEN, g.pos, "right", g.pos, true, hang);
+  profileTrain(ctx, sx, gy, s, g.pos - g.trainLen, g.pos, "right", g.pos, true, hang);
 }
 
 /** A rake in profile between line positions a and b, with the cab on the given end. */
 function profileTrain(ctx: Ctx, sx: (p: number) => number, gy: number, s: number, a: number, b: number, cab: "left" | "right", pos: number, pantos: boolean, hang: number) {
   const top = gy - (BODY_Y0 + BODY_H) * s;
   const bodyH = BODY_H * s;
-  for (let c = 0; c < CARS; c++) {
-    const ca = a + c * CAR_LEN + 0.3;
-    const cb = ca + CAR_LEN - 0.6;
+  // Cars of about CAR_LEN each across the rake (a sketch: no WebGL, no detailed engines here).
+  const cars = Math.max(1, Math.round((b - a) / CAR_LEN));
+  const carLen = (b - a) / cars;
+  for (let c = 0; c < cars; c++) {
+    const ca = a + c * carLen + 0.3;
+    const cb = ca + carLen - 0.6;
     const x0 = sx(ca);
     const x1 = sx(cb);
     if (x1 < -20 || x0 > sx(b) + 40 + 2000) continue;
@@ -1085,15 +1088,15 @@ function renderTop(ctx: Ctx, v: View, g: LocalGame, clock: number) {
   // Platforms and names.
   g.route.forEach((st, i) => {
     const p = g.stationPos(i);
-    if (p + PLATFORM_LEN / 2 < pLeft || p - PLATFORM_LEN / 2 > pRight) return;
+    if (p + g.platformLen / 2 < pLeft || p - g.platformLen / 2 > pRight) return;
     const side = platformSide(g, i);
     const sides = st.big || i === g.route.length - 1 ? [side, -side] : [side];
     for (const sd of sides) {
       ctx.fillStyle = evening ? "#8d8579" : "#d6cfc2";
       const y0 = sd < 0 ? sy(-PLAT_EDGE - PLAT_W) : sy(PLAT_EDGE);
-      ctx.fillRect(sx(p - PLATFORM_LEN / 2), y0, PLATFORM_LEN * s, PLAT_W * s);
+      ctx.fillRect(sx(p - g.platformLen / 2), y0, g.platformLen * s, PLAT_W * s);
       ctx.fillStyle = "#4d5d74";
-      const roofLen = PLATFORM_LEN * (st.big ? 0.8 : 0.55);
+      const roofLen = g.platformLen * (st.big ? 0.8 : 0.55);
       ctx.fillRect(sx(p - roofLen / 2), sd < 0 ? sy(-PLAT_EDGE - 8.7) : sy(PLAT_EDGE + 1.7), roofLen * s, 7 * s);
     }
     ctx.fillStyle = "#ffd60a";
@@ -1102,7 +1105,7 @@ function renderTop(ctx: Ctx, v: View, g: LocalGame, clock: number) {
     ctx.textBaseline = "middle";
     ctx.fillText(st.en.toUpperCase(), sx(p), sy(side < 0 ? -PLAT_EDGE - PLAT_W - 4 : PLAT_EDGE + PLAT_W + 4));
     ctx.fillStyle = "#ffd60a";
-    ctx.fillRect(sx(p + MARKER) - 1, sy(side < 0 ? -PLAT_EDGE - 1.2 : PLAT_EDGE + 0.4), 2, 0.8 * s + 2);
+    ctx.fillRect(sx(p + g.marker) - 1, sy(side < 0 ? -PLAT_EDGE - 1.2 : PLAT_EDGE + 0.4), 2, 0.8 * s + 2);
   });
   // Signals.
   g.signals.forEach((sig, i) => {
@@ -1120,7 +1123,8 @@ function renderTop(ctx: Ctx, v: View, g: LocalGame, clock: number) {
     ctx.fillStyle = PINK;
     ctx.fillRect(sx(a), sy(x - 0.3), (b - a) * s, 0.6 * s);
     ctx.fillStyle = "#555";
-    for (let c = 1; c < CARS; c++) ctx.fillRect(sx(a + c * CAR_LEN) - 0.5, sy(x - 1.83), 1, 3.66 * s);
+    const cars = Math.max(1, Math.round((b - a) / CAR_LEN));
+    for (let c = 1; c < cars; c++) ctx.fillRect(sx(a + (c * (b - a)) / cars) - 0.5, sy(x - 1.83), 1, 3.66 * s);
     ctx.fillStyle = YELLOW;
     ctx.fillRect(sx(b) - 2.4 * s, sy(x - 1.83), 2.4 * s, 3.66 * s);
     ctx.fillRect(sx(a), sy(x - 1.83), 2.4 * s, 3.66 * s);
@@ -1135,19 +1139,19 @@ function renderTop(ctx: Ctx, v: View, g: LocalGame, clock: number) {
     const tail = o.dir < 0 ? o.q + CARS * CAR_LEN : o.q - CARS * CAR_LEN;
     rake(o.x, Math.min(o.q, tail), Math.max(o.q, tail), false);
   }
-  rake(0, g.pos - CARS * CAR_LEN, g.pos, true);
+  rake(0, g.pos - g.trainLen, g.pos, true);
   // Kilometre posts.
   ctx.fillStyle = "rgba(255,255,255,0.8)";
   ctx.font = `800 11px ${FONT}`;
   ctx.textAlign = "center";
-  const kmStep = 1000 * SCALE;
+  const kmStep = g.line.posOfKm(g.route[0].km + g.line.dir) - g.line.posOfKm(g.route[0].km);
   for (let p = Math.ceil(pLeft / kmStep) * kmStep; p < pRight; p += kmStep) ctx.fillText(`${Math.round(g.kmAt(p))} km`, sx(p), sy(-6));
 }
 
 /** Draws the current view, then the HUD. */
 export function renderLocal(ctx: Ctx, v: View, g: LocalGame, clock: number) {
   // The menu, the end of a duty and the hub preview use the cab view.
-  const view = g.phase === "select" || g.phase === "done" || g.ghost ? "cab" : g.view;
+  const view = g.phase === "done" || g.ghost ? "cab" : g.view;
   if (view === "side") renderSide(ctx, v, g, clock);
   else if (view === "top") renderTop(ctx, v, g, clock);
   else renderCab(ctx, v, g, clock);

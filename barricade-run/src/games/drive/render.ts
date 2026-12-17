@@ -132,9 +132,9 @@ function drawHighwayLamp(ctx: Ctx, v: View, side: -1 | 1, z: number) {
 }
 
 const GANTRY_SIGNS: [string, string][] = [
-  ["ANDOLAN MARG", "CITY CENTRE  ↑"],
-  ["RE-NEET ROAD", "EXAM BHAWAN  →"],
-  ["लोकतंत्र मार्ग", "DEMOCRACY CHOWK  ↑"],
+  ["MAIN ROAD", "CITY CENTRE  ↑"],
+  ["RING ROAD", "AIRPORT  →"],
+  ["स्टेशन मार्ग", "STATION CHOWK  ↑"],
 ];
 
 /** Overhead green sign gantry spanning the highway. */
@@ -159,7 +159,7 @@ function drawGantry(ctx: Ctx, v: View, z: number, k: number) {
   }
 }
 
-const ADS = ["STOP VOTE CHORI", "RE-NEET NOW", "NO MORE DHANDLI", "वोट चोरी बंद करो", "SAVE DEMOCRACY", "पेपर लीक बंद करो"];
+const ADS = ["GAME ZONE", "NITRO COLA", "LEVEL UP", "गेम ज़ोन", "HIGH SCORE CUP", "चाय 10 ₹"];
 
 /** Neon-edged roadside billboard on a tall pole beyond the guardrail. */
 function drawAd(ctx: Ctx, v: View, side: -1 | 1, z: number, k: number) {

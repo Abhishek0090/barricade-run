@@ -1,6 +1,17 @@
 // Builds one self-contained bundle per game for a games platform:
 //   npm run playables   -> playables/<id>/ and playables/<id>.zip   (YouTube Playables)
 //   npm run crazygames  -> crazygames/<id>/ and crazygames/<id>.zip (CrazyGames HTML5 SDK v3)
+//   npm run poki        -> poki/<id>/ and poki/<id>.zip             (Poki SDK v2)
+//   npm run gamedistribution -> gamedistribution/<id>/ and .zip     (GameDistribution HTML5 SDK)
+//   npm run portals     -> all four
+//
+// GameDistribution gives every game its own id (developer.gamedistribution.com). Pass them as
+// GD_GAME_ID_<ID> environment variables, e.g. GD_GAME_ID_LOCAL=abc123; without one the build writes a
+// placeholder into that game's index.html (edit it there before uploading).
+//
+// Ads in every platform build (src/platform/host.ts): an ad break when the player presses Play (Poki,
+// GameDistribution), at natural breaks the player moves on from (a Rail Yatra duty, a Chaiwala day) and
+// now and then at game over; a rewarded ad for an extra lifeline, only when the player asks for it.
 // Each folder holds index.html, game.js and game.css. Add game ids to build only some: ... -- local dangal
 //
 // CrazyGames: SDK <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"> before the game; the
@@ -27,17 +38,31 @@ if (pi >= 0) args.splice(pi, 2);
 const TARGETS = {
   playables: { flag: "./src/platform/playables-flag", sdk: "https://www.youtube.com/game_api/v1" },
   crazygames: { flag: "./src/platform/crazygames-flag", sdk: "https://sdk.crazygames.com/crazygames-sdk-v3.js" },
+  poki: { flag: "./src/platform/poki-flag", sdk: "https://game-cdn.poki.com/scripts/v2/poki-sdk.js" },
+  gamedistribution: { flag: "./src/platform/gamedistribution-flag", sdk: null },
 };
+
+/** GameDistribution: options and the loader from its wiki, before any game code; events go to host.ts. */
+function gdHead(id) {
+  const gameId = process.env[`GD_GAME_ID_${id.toUpperCase()}`] ?? "REPLACE_WITH_GAMEDISTRIBUTION_GAME_ID";
+  if (!/^[\w-]+$/.test(gameId)) throw new Error(`GD_GAME_ID_${id.toUpperCase()} has unexpected characters`);
+  if (gameId.startsWith("REPLACE")) console.warn(`  ! ${id}: no GD_GAME_ID_${id.toUpperCase()}, placeholder written into gamedistribution/${id}/index.html`);
+  return `<script>
+window.GD_OPTIONS = { gameId: "${gameId}", onEvent: function (event) { if (window.__gdEvent) window.__gdEvent(event.name); } };
+(function (d, s, id) { var js, fjs = d.getElementsByTagName(s)[0]; if (d.getElementById(id)) return; js = d.createElement(s); js.id = id; js.src = "https://html5.api.gamedistribution.com/main.min.js"; fjs.parentNode.insertBefore(js, fjs); })(document, "script", "gamedistribution-jssdk");
+</script>`;
+}
 const target = TARGETS[PLATFORM];
-if (!target) throw new Error(`Unknown platform "${PLATFORM}": use playables or crazygames`);
+if (!target) throw new Error(`Unknown platform "${PLATFORM}": use ${Object.keys(TARGETS).join(", ")}`);
 const out = join(root, PLATFORM);
 
 const GAMES = [
   { id: "run", def: "runnerDef", file: "runner", title: "Barricade Run" },
   { id: "drive", def: "driveDef", file: "drive", title: "Barricade Drive" },
-  { id: "rail", def: "railDef", file: "rail", title: "Rail Roko" },
-  { id: "dangal", def: "dangalDef", file: "dangal", title: "Slam Night" },
-  { id: "local", def: "localDef", file: "local", title: "Mumbai Local" },
+  { id: "rail", def: "railDef", file: "rail", title: "Rail Dash" },
+  // Slam Night is switched off for now.
+  // { id: "dangal", def: "dangalDef", file: "dangal", title: "Slam Night" },
+  { id: "local", def: "localDef", file: "local", title: "Rail Yatra" },
   { id: "city", def: "cityDef", file: "city", title: "City Rush" },
   { id: "zone", def: "zoneDef", file: "zone", title: "Drop Zone" },
   { id: "chai", def: "chaiDef", file: "chai", title: "Station Chaiwala" },
@@ -84,7 +109,7 @@ createRoot(document.getElementById("root")).render(<GameShell def={${g.def}} />)
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${g.title}</title>
-<script src="${target.sdk}"></script>
+${target.sdk ? `<script src="${target.sdk}"></script>` : gdHead(g.id)}
 <link rel="stylesheet" href="game.css">
 <style>html,body,#root{margin:0;height:100%;overflow:hidden;background:#0b0618}</style>
 </head>

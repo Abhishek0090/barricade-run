@@ -108,6 +108,13 @@ export class Sfx {
       this.tone("sine", 2093, 2080, 0.4, 0.1, 0.02);
       this.tone("sine", 1568, 1560, 0.4, 0.14, 0.18);
     },
+    // Station announcement chime: four soft bell notes before the voice.
+    chime: () => {
+      [784, 659, 523, 659].forEach((f, i) => {
+        this.tone("sine", f, f, 0.55, 0.16, i * 0.32);
+        this.tone("sine", f * 2, f * 2, 0.35, 0.035, i * 0.32);
+      });
+    },
     whistle: () => {
       this.tone("sine", 2200, 2400, 0.12, 0.12);
       this.tone("sine", 2200, 2600, 0.25, 0.12, 0.15);

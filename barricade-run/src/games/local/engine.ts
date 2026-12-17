@@ -1,65 +1,37 @@
 import { FREE_LIFELINES } from "../shared/constants";
-import { pick, rand } from "../shared/random";
+import { hash, pick, rand } from "../shared/random";
 import type { Action, ArcadeEvents, ArcadeGame, Speech } from "../shared/types";
 
+import { pickService, selectedRake, selectedRoute, servicePref } from "./progress";
+import { type End, LineMap, rangeAt, routeById, type RouteDef, type Service, type Station } from "./routes";
+import { coachById, coachLabels, coachLen, isFreight, LOCOS, type Rake, rakeLen, rakeMass, rakeMaxKmh } from "./trains";
+
+export type { Station } from "./routes";
+
 /**
- * Mumbai Local: Motorman. You drive a 12-car Central line local from Kalyan to CSMT (and back),
- * stopping at the 12-car marker of every halt, obeying 4-aspect signals and speed limits, and
- * keeping to the timetable. Distances are the real ones scaled by SCALE; speeds are real.
+ * Rail Yatra: drive a train over a real Indian route. The Mumbai EMU (12-car local, Kalyan-CSMT) keeps its own
+ * simple traction; locomotive-hauled trains are pulled by the engine's real power and tractive effort against the
+ * train's mass, the gradient (the ghat) and rolling resistance. Stop at every halt's marker, obey 4-aspect
+ * signals and speed boards, keep to the timetable. Real distances are shortened per route (see routes.ts).
  */
 
-export interface Station {
-  en: string;
-  /** Marathi / Devanagari name, as on the station boards. */
-  mr: string;
-  /** Kilometres from CSMT. */
-  km: number;
-  /** Fast locals halt here. */
-  fast: boolean;
-  big: boolean;
-}
-
-/** Kalyan to CSMT, in order. */
-export const STATIONS: Station[] = [
-  { en: "Kalyan", mr: "कल्याण", km: 53.9, fast: true, big: true },
-  { en: "Thakurli", mr: "ठाकुर्ली", km: 50.3, fast: false, big: false },
-  { en: "Dombivli", mr: "डोंबिवली", km: 48.4, fast: true, big: true },
-  { en: "Kopar", mr: "कोपर", km: 46.2, fast: false, big: false },
-  { en: "Diva", mr: "दिवा", km: 42.7, fast: false, big: false },
-  { en: "Mumbra", mr: "मुंब्रा", km: 40.0, fast: false, big: false },
-  { en: "Kalwa", mr: "कळवा", km: 36.0, fast: false, big: false },
-  { en: "Thane", mr: "ठाणे", km: 33.6, fast: true, big: true },
-  { en: "Mulund", mr: "मुलुंड", km: 30.8, fast: false, big: false },
-  { en: "Nahur", mr: "नाहूर", km: 28.9, fast: false, big: false },
-  { en: "Bhandup", mr: "भांडुप", km: 26.6, fast: false, big: false },
-  { en: "Kanjurmarg", mr: "कांजुरमार्ग", km: 24.6, fast: false, big: false },
-  { en: "Vikhroli", mr: "विक्रोळी", km: 22.6, fast: false, big: false },
-  { en: "Ghatkopar", mr: "घाटकोपर", km: 19.7, fast: true, big: true },
-  { en: "Vidyavihar", mr: "विद्याविहार", km: 17.8, fast: false, big: false },
-  { en: "Kurla", mr: "कुर्ला", km: 15.8, fast: true, big: true },
-  { en: "Sion", mr: "शीव", km: 13.6, fast: false, big: false },
-  { en: "Matunga", mr: "माटुंगा", km: 11.2, fast: false, big: false },
-  { en: "Dadar", mr: "दादर", km: 9.0, fast: true, big: true },
-  { en: "Parel", mr: "परळ", km: 7.8, fast: false, big: false },
-  { en: "Currey Road", mr: "करी रोड", km: 6.6, fast: false, big: false },
-  { en: "Chinchpokli", mr: "चिंचपोकळी", km: 5.6, fast: false, big: false },
-  { en: "Byculla", mr: "भायखळा", km: 4.3, fast: true, big: true },
-  { en: "Sandhurst Road", mr: "सँडहर्स्ट रोड", km: 2.6, fast: false, big: false },
-  { en: "Masjid", mr: "मशीद", km: 1.3, fast: false, big: false },
-  { en: "CSMT", mr: "छत्रपती शिवाजी महाराज टर्मिनस", km: 0, fast: true, big: true },
-];
-
-/** Real distances are scaled down so a duty takes minutes, not an hour. */
-export const SCALE = 0.35;
+/** Mumbai suburban numbers (the EMU). */
 export const PLATFORM_LEN = 260;
 export const CAR_LEN = 20;
 export const CARS = 12;
-export const TRAIN_LEN = CAR_LEN * CARS;
 export const SIGNAL_GAP = 600;
-/** Where the 12-car stop marker sits, from the platform centre. */
-export const MARKER = PLATFORM_LEN / 2 - 8;
 /** The buffer stops at the terminus, past the marker. */
 export const BUFFER = 14;
+
+/** One vehicle of your train, front first: the engine, a coach, or an EMU car. */
+export interface Vehicle {
+  kind: "emu" | "loco" | "coach";
+  len: number;
+  /** Coach type id or loco id. */
+  id: string;
+  /** Painted code (S3, B1...). */
+  label: string;
+}
 
 export type Notch = -5 | -4 | -3 | -2 | -1 | 0 | 1 | 2 | 3 | 4;
 export type Aspect = "G" | "YY" | "Y" | "R";
@@ -83,6 +55,8 @@ export interface Halt {
   due: number;
   /** Platform side, for the announcement. */
   left: boolean;
+  /** Platform number, for the announcements. */
+  platform: number;
   arrived?: number;
   error?: number;
 }
@@ -102,18 +76,25 @@ export interface Banner {
 
 const GOOD = ["Smooth stop!", "Bilkul sahi!", "Perfect halt!", "Ekdum barobar!"];
 
-/** Rough running time for a hop, used by the timetable. */
+/** Rough running time for a hop on the EMU, used by the timetable. */
 const hopTime = (m: number) => m / Math.min(19, 5 + m / 90);
+const G = 9.81;
 
 export class LocalGame implements ArcadeGame {
   status: "running" | "crashed" = "running";
   lifelines = FREE_LIFELINES;
   readonly chaseT = 0;
-  phase: Phase = "select";
+  phase: Phase = "dwell";
   phaseT = 0;
-  /** Menu choice: 0 = fast, 1 = slow. */
-  pick = 0;
   fast = true;
+  routeDef: RouteDef;
+  rake: Rake;
+  line: LineMap;
+  /** Your train, front first. */
+  vehicles: Vehicle[] = [];
+  /** Banker engines pushing at the rear (ghat climb). */
+  banker = false;
+  private configKey = "";
   duty = 0;
   /** Direction of this duty: towards CSMT (up) or back to Kalyan. */
   up = true;
@@ -158,23 +139,141 @@ export class LocalGame implements ArcadeGame {
   constructor(
     private ev: ArcadeEvents = {},
     readonly ghost = false,
+    setup: Record<string, string> = {},
   ) {
-    this.layout(true, true);
-    if (ghost) this.begin(true, true);
-    else this.phase = "select";
+    this.routeDef = setup.route ? routeById(setup.route) : selectedRoute();
+    this.rake = setup.rake ? (JSON.parse(setup.rake) as Rake) : selectedRake(this.routeDef);
+    this.line = new LineMap(this.routeDef, this.routeDef.stations);
+    this.setTrain();
+    const fast = this.choose(setup.service ? Number(setup.service) : servicePref.get());
+    this.configKey = this.pickKey();
+    this.begin(fast, true);
+  }
+
+  /** The real train you are driving, or null for the all-stops passenger, a freight or a Mumbai local. */
+  service: Service | null = null;
+
+  /** Takes the service pick; returns true unless it is an all-stops run. */
+  private choose(pick: number) {
+    const { train, allStops } = pickService(this.routeDef, Math.round(pick));
+    let t = train;
+    // A Vande Bharat set runs as the route's Vande Bharat service; a train with an engine never does.
+    if (this.trainset && !t?.vb) t = this.routeDef.trains.find((x) => x.vb) ?? null;
+    if (!this.trainset && t?.vb) t = null;
+    this.service = this.freight ? null : t;
+    return !allStops;
+  }
+
+  /** Whether this duty halts at station i of the route (the ends always). */
+  private haltsAt(st: Station, i: number, n: number) {
+    if (i === 0 || i === n - 1) return true;
+    // Trains needing bankers stop where they are attached and dropped.
+    const b = this.routeDef.banker;
+    if (b && this.up && !this.emu && !this.trainset && (st.en === b.from || st.en === b.to)) return true;
+    if (this.service) return this.service.stops.includes(st.en);
+    return !this.fast || st.fast;
+  }
+
+  /** Where the train really starts and ends, this way round (beyond the stretch you drive for a through train). */
+  get ends(): { from: End; to: End } {
+    const t = this.service;
+    if (t) return this.up ? { from: t.from, to: t.to } : { from: t.to, to: t.from };
+    const r = this.route;
+    const end = (st: Station): End => ({ en: spoken(st), hi: st.mr });
+    return { from: end(r[0]), to: end(r[r.length - 1]) };
+  }
+
+  /** The train ends its run at the last station of the stretch. */
+  get terminates() {
+    const last = this.route[this.route.length - 1];
+    return [last.en, spoken(last), last.en.replace(/ Jn$/, "")].includes(this.ends.to.en);
+  }
+
+  /** The title-screen picks, so the demo behind the menu follows them. */
+  private pickKey() {
+    const r = selectedRoute();
+    return `${r.id}|${JSON.stringify(selectedRake(r))}|${servicePref.get()}`;
+  }
+
+  private setTrain() {
+    const r = this.rake;
+    if (r.loco === "emu") {
+      this.vehicles = Array.from({ length: CARS }, (_, i) => ({ kind: "emu" as const, len: CAR_LEN, id: "emu", label: String(i + 1) }));
+      return;
+    }
+    if (r.loco === "t18") {
+      this.vehicles = Array.from({ length: 16 }, (_, i) => ({ kind: i === 0 ? ("loco" as const) : ("coach" as const), len: 24, id: i === 0 || i === 15 ? "t18" : "cc", label: i === 0 ? "TRAIN 18" : i === 15 ? "DTC" : `C${i}` }));
+      return;
+    }
+    const labels = coachLabels(r.coaches);
+    this.vehicles = [
+      { kind: "loco", len: LOCOS[r.loco].len, id: r.loco, label: LOCOS[r.loco].cls },
+      ...r.coaches.map((id, i) => ({ kind: "coach" as const, len: coachLen(id, r.family), id, label: labels[i] })),
+    ];
+  }
+
+  get emu() {
+    return this.rake.loco === "emu";
+  }
+
+  /** The Train 18 set: motors under the cars, no engine and no bankers. */
+  get trainset() {
+    return this.rake.loco === "t18";
+  }
+
+  get freight() {
+    return isFreight(this.rake);
+  }
+
+  get trainLen() {
+    return rakeLen(this.rake);
+  }
+
+  get mass() {
+    return rakeMass(this.rake);
+  }
+
+  get maxKmh() {
+    return rakeMaxKmh(this.rake);
+  }
+
+  get platformLen() {
+    return this.routeDef.platform;
+  }
+
+  /** Where the front of the train stops, from the platform centre: the car-stop marker near the far end. */
+  get marker() {
+    return this.platformLen / 2 - 8;
+  }
+
+  /** Gradient under the train, rise per metre in the direction of travel (+ uphill). */
+  gradeAt(p: number) {
+    return rangeAt(this.routeDef.grades, this.kmAt(p), 0) * this.line.dir;
+  }
+
+  get grade() {
+    return this.gradeAt(this.pos - this.trainLen / 2);
+  }
+
+  /** Tunnels and river bridges of this duty as line positions, kept clear of the platforms. */
+  tunnelsP: [number, number][] = [];
+  bridgesP: [number, number][] = [];
+
+  /** In a tunnel (by the cab). */
+  inTunnel(p = this.pos) {
+    return this.tunnelsP.some(([a, b]) => p >= a && p <= b);
   }
 
   // ---- route ------------------------------------------------------------------------
 
   /** Stations in the order of this duty. */
-  get route() {
-    return this.up ? STATIONS : [...STATIONS].reverse();
+  get route(): Station[] {
+    return this.line.stations;
   }
 
   /** Line position of a station's platform centre. */
   stationPos(i: number) {
-    const r = this.route;
-    return Math.abs(r[0].km - r[i].km) * 1000 * SCALE;
+    return this.line.posOfKm(this.route[i].km);
   }
 
   get lineEnd() {
@@ -183,7 +282,7 @@ export class LocalGame implements ArcadeGame {
 
   /** Where the front of the train should stop at a halt. */
   stopAt(h: Halt) {
-    return h.pos + MARKER;
+    return h.pos + this.marker;
   }
 
   get nextHalt(): Halt | null {
@@ -199,21 +298,18 @@ export class LocalGame implements ArcadeGame {
     return this.v * 3.6;
   }
 
-  /** Real kilometre post (from CSMT) at a line position. */
+  /** Real kilometre post (chainage) at a line position. */
   kmAt(p: number) {
-    const k0 = this.route[0].km;
-    return this.up ? k0 - p / (1000 * SCALE) : k0 + p / (1000 * SCALE);
+    return this.line.kmAt(p);
   }
 
-  /** Line speed in km/h: the Kalwa-Thane curves, Sion, and the approach to the terminus. */
+  /** Speed limit in km/h: the approach to the terminus, the route's restrictions, line speed, and the train's top speed. */
   limitAt(p: number) {
-    const k = this.kmAt(p);
-    const toEnd = this.lineEnd + MARKER - p;
+    const toEnd = this.lineEnd + this.marker - p;
     if (toEnd < 330) return 25;
     if (toEnd < 1100) return 50;
-    if (k < 36.2 && k > 33.8) return 60;
-    if (k < 15.6 && k > 13.8) return 70;
-    return 100;
+    const line = rangeAt(this.routeDef.limits, this.kmAt(p), this.routeDef.lineKmh);
+    return Math.min(line, Math.floor(this.maxKmh / 5) * 5);
   }
 
   get limit() {
@@ -255,7 +351,14 @@ export class LocalGame implements ArcadeGame {
 
   get rumble() {
     if (this.status !== "running" || (this.phase !== "run" && this.phase !== "dwell")) return 0;
-    return Math.min(1, 0.1 + this.kmh / 90);
+    return Math.min(1, 0.1 + this.kmh / 90) * (this.inTunnel() ? 1.3 : 1);
+  }
+
+  /** Diesel and electric engine sound for the shell: throttle and revs. */
+  get engine() {
+    if (this.emu || this.status !== "running") return undefined;
+    const load = Math.max(0, this.notch) / 4;
+    return { load, rpm: LOCOS[this.rake.loco].kind === "diesel" ? 0.25 + load * 0.7 : 0.2 + Math.min(1, this.kmh / 130) * 0.6 };
   }
 
   get clock() {
@@ -275,14 +378,11 @@ export class LocalGame implements ArcadeGame {
 
   input(action: Action) {
     if (this.status !== "running") return;
-    if (this.phase === "select") {
-      if (action === "left" || action === "right" || action === "down" || action === "grab") this.pick = this.pick ? 0 : 1;
-      else this.begin(this.pick === 0, true);
-      this.ev.onSound?.("lane");
-      return;
-    }
     if (this.phase === "done") {
-      if (this.phaseT > 1.5) this.nextDuty();
+      if (this.phaseT > 1.5) {
+        this.ev.onBreak?.();
+        this.nextDuty();
+      }
       return;
     }
     if (action === "up") this.setNotch(this.notch + 1);
@@ -336,6 +436,8 @@ export class LocalGame implements ArcadeGame {
       if (s.pos > this.pos) s.passed = false;
       if (s.pos > this.pos - 5 && s.pos < this.pos + SIGNAL_GAP * 3) s.hold = 0;
     }
+    // Restarting on the ghat climb: the bankers buffer up again.
+    this.banker = this.onBankerStretch();
     this.say("BACK ON DUTY", "Watch the signals and the speed board", "good");
     return true;
   }
@@ -346,6 +448,9 @@ export class LocalGame implements ArcadeGame {
   private layout(fast: boolean, up: boolean) {
     this.fast = fast;
     this.up = up;
+    const st = this.routeDef.stations;
+    this.line = new LineMap(this.routeDef, up ? st : [...st].reverse());
+    this.banker = false;
     this.t = 0;
     this.v = 0;
     this.notch = -4;
@@ -353,21 +458,47 @@ export class LocalGame implements ArcadeGame {
     this.stats = { perfect: 0, onTime: 0, late: 0, overshoots: 0, overspeed: 0 };
     this.rating = 0;
     this.warnedLimit = -1;
-    this.start = up ? 8 * 3600 + 12 * 60 + Math.floor(this.duty / 2) * 3600 : 18 * 3600 + 52 * 60;
+    this.start = up ? this.routeDef.start + Math.floor(this.duty / 2) * 3600 : 17 * 3600 + 52 * 60;
     const r = this.route;
     this.halts = [];
     let due = 0;
     let prev = 0;
     r.forEach((s, i) => {
-      if (fast && !s.fast) return;
+      if (!this.haltsAt(s, i, r.length)) return;
       const pos = this.stationPos(i);
       // Dwell at the previous halt, the run, and a little recovery time.
-      if (i > 0) due += (r[this.halts[this.halts.length - 1].idx].big ? 16 : 10) + hopTime(pos - prev) + 10 + (i === r.length - 1 ? 45 : 0);
-      this.halts.push({ idx: i, pos, due: Math.round(due), left: Math.random() < 0.5 });
+      if (i > 0) due += (r[this.halts[this.halts.length - 1].idx].big ? 16 : 10) + (this.emu ? hopTime(pos - prev) + 10 : this.runTime(prev, pos)) + (i === r.length - 1 ? 45 : 0);
+      // Platform number: busy stations have many, wayside halts one or two.
+      const platform = 1 + Math.floor(hash(i * 7 + this.duty, s.en.length) * (s.big ? 6 : 2));
+      this.halts.push({ idx: i, pos, due: Math.round(due), left: Math.random() < 0.5, platform: i === 0 ? 1 : platform });
       prev = pos;
     });
     this.halts[0].arrived = 0;
     this.halts[0].error = 0;
+    // Each route is shortened, so a 600 m platform covers kilometres of real line: tunnels are cut back to the
+    // platform ends and a river under a platform is left out.
+    const clear = this.platformLen / 2 + 30;
+    const zones = r.map((_, i) => [this.stationPos(i) - clear, this.stationPos(i) + clear]);
+    const toP = ([a, b]: [number, number]): [number, number] => {
+      const p = [this.line.posOfKm(a), this.line.posOfKm(b)].sort((x, y) => x - y);
+      return [p[0], p[1]];
+    };
+    this.tunnelsP = [];
+    for (const t of this.routeDef.tunnels.map(toP)) {
+      let segs: [number, number][] = [t];
+      for (const [z0, z1] of zones) {
+        segs = segs.flatMap(([a, b]): [number, number][] =>
+          b <= z0 || a >= z1
+            ? [[a, b]]
+            : ([
+                [a, Math.min(b, z0)],
+                [Math.max(a, z1), b],
+              ] as [number, number][]).filter(([x, y]) => y > x),
+        );
+      }
+      this.tunnelsP.push(...segs.filter(([a, b]) => b - a >= 40));
+    }
+    this.bridgesP = this.routeDef.bridges.map(toP).filter(([a, b]) => zones.every(([z0, z1]) => b + 25 < z0 || a - 25 > z1));
     this.next = 1;
     this.pos = this.stopAt(this.halts[0]);
     // A signal every SIGNAL_GAP or so. Some are held red for a while when you get near (a train ahead).
@@ -377,9 +508,56 @@ export class LocalGame implements ArcadeGame {
       const held = !this.ghost && p > this.pos + 1500 && Math.random() < holdChance;
       this.signals.push({ pos: p, hold: held ? rand(8, 20) : 0, passed: false });
     }
-    this.passengers = Math.round(rand(300, 600));
+    this.passengers = this.emu ? Math.round(rand(300, 600)) : Math.round(this.seats * rand(0.55, 0.8));
     this.carried = this.duty === 0 ? 0 : this.carried;
     this.announcedApproach = -1;
+  }
+
+  /** Seats and berths on the train. */
+  get seats() {
+    return this.emu ? 1200 : this.trainset ? 1128 : this.rake.coaches.reduce((n, id) => n + coachById(id).seats, 0);
+  }
+
+  /** Name of the service, for banners and announcements. */
+  get serviceName() {
+    if (this.service) return `${this.identity.no} ${this.service.en}`;
+    return this.routeDef.services[this.fast ? 0 : 1];
+  }
+
+  /**
+   * Timetable running time between two line positions for this train: line speed (or the balancing speed on a
+   * climb) at 94%, plus time to accelerate and brake.
+   */
+  private runTime(p0: number, p1: number) {
+    const m = this.mass;
+    const spec = LOCOS[this.rake.loco];
+    let t = 0;
+    let vmax = 0;
+    for (let p = p0; p < p1; p += 25) {
+      const lim = this.limitAt(p) / 3.6;
+      const g = this.gradeAt(p);
+      const balance = g > 0 ? (spec.power * (this.onBankerStretch(p) ? 2.6 : 1)) / (m * (G * g + 0.02)) : Infinity;
+      const v = Math.max(5, 0.94 * Math.min(lim, balance));
+      vmax = Math.max(vmax, v);
+      t += Math.min(25, p1 - p) / v;
+    }
+    // Time lost accelerating (about 0.3 m/s²) and braking (about 0.5 m/s²) at each end of the hop.
+    const cruise = t + vmax / 0.6 + vmax / 1.0 + 4;
+    // A short hop never reaches line speed: power up, then brake straight away.
+    const a1 = Math.min(0.45, (0.9 * spec.te) / m);
+    const peak = Math.sqrt((2 * (p1 - p0)) / (1 / a1 + 1 / 0.6));
+    return peak < vmax ? Math.min(cruise, peak / a1 + peak / 0.6 + 2) : cruise;
+  }
+
+  /** On the climb where bankers push (the ghat, uphill). */
+  onBankerStretch(p = this.pos) {
+    const b = this.routeDef.banker;
+    if (!b || this.emu || this.trainset) return false;
+    const st = this.routeDef.stations;
+    const a = st.find((s) => s.en === b.from)?.km ?? 0;
+    const z = st.find((s) => s.en === b.to)?.km ?? 0;
+    const k = this.kmAt(p);
+    return this.line.dir > 0 && k >= Math.min(a, z) - 0.3 && k <= Math.max(a, z) + 0.3;
   }
 
   private begin(fast: boolean, up: boolean) {
@@ -389,19 +567,88 @@ export class LocalGame implements ArcadeGame {
     const r = this.route;
     const first = r[0];
     const last = r[r.length - 1];
-    this.say(`${first.en.toUpperCase()} → ${last.en.toUpperCase()}`, `${fast ? "FAST" : "SLOW"} local. Wait for the guard's bell, then power up`, "info");
     const time = fmtClock(this.start).slice(0, 5);
-    this.speak([
-      { text: `प्रवाशांनी कृपया लक्ष द्यावे. ${time} ची ${first.mr} ते ${last.mr} जाणारी ${fast ? "जलद" : "धीमी"} लोकल फलाट क्रमांक एक वर उभी आहे.`, lang: "mr-IN" },
-      { text: `यात्रीगण कृपया ध्यान दें. ${time} की ${first.mr} से ${last.mr} जाने वाली ${fast ? "फ़ास्ट" : "धीमी"} लोकल प्लेटफ़ॉर्म क्रमांक एक पर खड़ी है.`, lang: "hi-IN" },
-      { text: `Attention please. The ${time} ${fast ? "fast" : "slow"} local from ${first.en} to ${last.en} is standing on platform number one.`, lang: "en-IN" },
-    ]);
+    if (this.emu) {
+      this.say(`${first.en.toUpperCase()} → ${last.en.toUpperCase()}`, `${fast ? "FAST" : "SLOW"} local. Wait for the guard's bell, then power up`, "info");
+      if (!this.ghost) {
+        this.ev.onSound?.("chime");
+        this.pending = {
+          t: 1.6,
+          lines: [
+            { text: `प्रवाशांनी कृपया लक्ष द्यावे. ${time} ची ${first.mr} ते ${last.mr} जाणारी ${fast ? "जलद" : "धीमी"} लोकल फलाट क्रमांक एक वर उभी आहे.`, lang: "mr-IN" },
+            { text: `यात्रीगण कृपया ध्यान दें. ${time} की ${first.mr} से ${last.mr} जाने वाली ${fast ? "फ़ास्ट" : "धीमी"} लोकल प्लेटफ़ॉर्म क्रमांक एक पर खड़ी है.`, lang: "hi-IN" },
+            { text: `Attention please. The ${time} ${fast ? "fast" : "slow"} local from ${spoken(first)} to ${spoken(last)} is standing on platform number one.`, lang: "en-IN" },
+          ],
+        };
+      }
+      return;
+    }
+    const loco = LOCOS[this.rake.loco];
+    const id = this.identity;
+    const what = this.trainset ? "16-car set" : `${loco.cls} + ${this.rake.coaches.length} ${this.freight ? "wagons" : "coaches"}`;
+    if (this.freight) {
+      this.say(`FREIGHT • ${first.en.toUpperCase()} → ${last.en.toUpperCase()}`, `${what}, ${Math.round(this.mass).toLocaleString()} t. Heavy: brake very early`, "info");
+      return;
+    }
+    const { from, to } = this.ends;
+    this.say(`${id.no} ${id.en.toUpperCase()}`, `${from.en} → ${to.en} • you drive ${first.en} → ${last.en} • ${what}, ${Math.round(this.mass)} t`, "info");
+    // The station announcement before departure, after the chime.
+    this.pa(
+      `यात्रीगण कृपया ध्यान दें. गाड़ी संख्या ${digits(id.no, "hi")}, ${from.hi} से ${to.hi} जाने वाली ${id.hi}, प्लेटफ़ॉर्म संख्या एक पर खड़ी है. यह गाड़ी ${time} बजे रवाना होगी.`,
+      `May I have your attention please. Train number ${digits(id.no, "en")}, ${id.en} from ${from.en} to ${to.en}, is standing on platform number one. It will depart at ${time}.`,
+      `प्रवाशांनी कृपया लक्ष द्यावे. गाडी क्रमांक ${digits(id.no, "mr")}, ${from.hi} ते ${to.hi} जाणारी ${id.mr}, फलाट क्रमांक एक वर उभी आहे.`,
+    );
   }
+
+  /** Number and name of this train, as announced (odd numbers out, even numbers back, as on Indian Railways). */
+  get identity() {
+    const ids: Record<string, Record<string, number>> = {
+      ghat: { sf: 12971, pass: 51317, t18: 22225 },
+      agra: { sf: 12419, pass: 64911, t18: 22435 },
+      konkan: { sf: 12977, pass: 50105, t18: 22239 },
+      dudhsagar: { sf: 17311, pass: 57271, t18: 22245 },
+      nashik: { sf: 11061, pass: 51153, t18: 22223 },
+      mumbai: { sf: 0, pass: 0, t18: 0 },
+    };
+    const t = this.service;
+    if (t) return { no: String(this.up ? t.no : t.back), en: t.en, hi: t.hi, mr: t.hi };
+    const kind = this.trainset ? "t18" : this.fast ? "sf" : "pass";
+    const no = String(ids[this.routeDef.id][kind] + (this.up ? 0 : 1));
+    const dest = this.route[this.route.length - 1];
+    if (this.trainset) return { no, en: "Vande Bharat Express", hi: "वंदे भारत एक्सप्रेस", mr: "वंदे भारत एक्सप्रेस" };
+    if (!this.fast) return { no, en: `${dest.en} Passenger`, hi: `${dest.mr} पैसेंजर`, mr: `${dest.mr} पॅसेंजर` };
+    if (this.routeDef.id === "agra") return { no, en: "Yamuna Superfast Express", hi: "यमुना सुपरफ़ास्ट एक्सप्रेस", mr: "यमुना सुपरफास्ट एक्सप्रेस" };
+    if (this.routeDef.id === "konkan") return { no, en: "Konkan Coast Superfast Express", hi: "कोंकण कोस्ट सुपरफ़ास्ट एक्सप्रेस", mr: "कोकण कोस्ट सुपरफास्ट एक्सप्रेस" };
+    if (this.routeDef.id === "dudhsagar") return { no, en: "Dudhsagar Express", hi: "दूधसागर एक्सप्रेस", mr: "दूधसागर एक्सप्रेस" };
+    return { no, en: "Ghat Rani Superfast Express", hi: "घाट रानी सुपरफ़ास्ट एक्सप्रेस", mr: "घाट राणी सुपरफास्ट एक्सप्रेस" };
+  }
+
+  /** Announcement in the route's languages: Hindi, English, then Marathi in Maharashtra. */
+  private announce(mr: string, hi: string, en: string): Speech[] {
+    const out: Speech[] = [];
+    if (this.emu) {
+      // Mumbai suburban keeps its own order: Marathi first.
+      out.push({ text: mr, lang: "mr-IN" }, { text: hi, lang: "hi-IN" }, { text: en, lang: "en-IN" });
+      return out;
+    }
+    out.push({ text: hi, lang: "hi-IN" }, { text: en, lang: "en-IN" });
+    if (this.routeDef.langs.includes("mr")) out.push({ text: mr, lang: "mr-IN" });
+    return out;
+  }
+
+  /** A station public-address announcement: the chime, then the voice a moment later. */
+  private pa(hi: string, en: string, mr: string) {
+    if (this.ghost) return;
+    this.ev.onSound?.("chime");
+    this.pending = { t: 1.6, lines: this.announce(mr, hi, en) };
+  }
+
+  private pending: { t: number; lines: Speech[] } | null = null;
 
   private nextDuty() {
     this.duty++;
     this.report = null;
-    // Alternate: up to CSMT, then back down to Kalyan.
+    // Alternate: out to the far end, then back.
     this.begin(this.fast, !this.up);
   }
 
@@ -411,6 +658,21 @@ export class LocalGame implements ArcadeGame {
     this.dwellT = big ? 16 : 10;
     this.guardReady = false;
     this.doors = true;
+    // Bankers buffer up at the foot of the ghat and drop off at the top.
+    const b = this.routeDef.banker;
+    const here = this.route[this.halts[this.next - 1]?.idx ?? 0]?.en;
+    if (b && !this.emu && !this.trainset && this.line.dir > 0) {
+      if (here === b.from && !this.banker) {
+        this.banker = true;
+        this.dwellT = Math.max(this.dwellT, 20);
+        this.say("BANKERS ATTACHED", "Two banker engines at the rear will push you up the ghat. Power up gently", "good");
+        this.ev.onSound?.("clank");
+      } else if (here === b.to && this.banker) {
+        this.banker = false;
+        this.say("BANKERS DETACHED", "Top of the ghat. You are on your own again", "info");
+        this.ev.onSound?.("clank");
+      }
+    }
   }
 
   // ---- simulation ---------------------------------------------------------------------
@@ -424,7 +686,25 @@ export class LocalGame implements ArcadeGame {
       this.banner.t -= dt;
       if (this.banner.t <= 0) this.banner = null;
     }
-    if (this.phase === "select") return;
+    if (this.pending) {
+      this.pending.t -= dt;
+      if (this.pending.t <= 0) {
+        this.speak(this.pending.lines);
+        this.pending = null;
+      }
+    }
+    if (this.ghost) {
+      // The title-screen demo follows the route and train picked on the menu.
+      const key = this.pickKey();
+      if (key !== this.configKey) {
+        this.configKey = key;
+        this.routeDef = selectedRoute();
+        this.rake = selectedRake(this.routeDef);
+        this.setTrain();
+        this.duty = 0;
+        this.begin(this.choose(servicePref.get()), true);
+      }
+    }
     if (this.phase === "done") {
       if (this.ghost && this.phaseT > 3) this.nextDuty();
       return;
@@ -432,12 +712,28 @@ export class LocalGame implements ArcadeGame {
     this.t += dt;
     if (this.ghost) this.autopilot();
 
-    // Traction fades with speed; each brake notch adds about 0.3 m/s².
     const n = this.emergency > 0 ? -5 : this.notch;
     let a = 0;
-    if (n > 0 && !this.doors) a = n * 0.28 * Math.max(0.2, 1 - this.v / 31);
-    else if (n < 0) a = n === -5 ? -1.9 : n * 0.3;
-    a -= 0.012 + this.v * 0.0012;
+    if (this.emu) {
+      // EMU: traction fades with speed; each brake notch adds about 0.3 m/s².
+      if (n > 0 && !this.doors) a = n * 0.28 * Math.max(0.2, 1 - this.v / 31);
+      else if (n < 0) a = n === -5 ? -1.9 : n * 0.3;
+      a -= 0.012 + this.v * 0.0012;
+    } else {
+      // Engine (and bankers): tractive effort limited by power at speed, over the whole train's mass.
+      const spec = LOCOS[this.rake.loco];
+      const m = this.mass;
+      const v = Math.max(this.v, 0.5);
+      if (n > 0 && !this.doors) {
+        let f = (n / 4) * Math.min(spec.te, spec.power / v);
+        if (this.banker && this.onBankerStretch()) f += (n / 4) * Math.min(700, 7400 / v);
+        a = f / m;
+      } else if (n < 0) a = n === -5 ? (this.trainset ? -1.3 : -1.15) : n * (this.trainset ? 0.24 : this.freight ? 0.13 : 0.17);
+      // Gravity on the grade, rolling and air resistance.
+      a -= G * this.grade + 0.008 + this.v * 0.0004 + this.v * this.v * 0.000035;
+      // Held on the brakes, the train does not roll back.
+      if (this.v <= 0 && n <= 0 && a < 0) a = 0;
+    }
     this.v = Math.max(0, this.v + a * dt);
     if (this.emergency > 0) {
       this.emergency -= dt;
@@ -460,14 +756,15 @@ export class LocalGame implements ArcadeGame {
       return;
     }
     let target = this.limit / 3.6 - 1.2;
-    for (let d = 30; d <= 480; d += 30) {
+    const brakeA = this.emu ? 0.7 : 0.42;
+    for (let d = 30; d <= (this.emu ? 480 : 1500); d += 30) {
       const ahead = this.limitAt(this.pos + d) / 3.6 - 1.2;
-      if (ahead < target) target = Math.min(target, Math.sqrt(ahead * ahead + 2 * 0.7 * Math.max(0, d - 25)));
+      if (ahead < target) target = Math.min(target, Math.sqrt(ahead * ahead + 2 * brakeA * Math.max(0, d - 25)));
     }
     const sig = this.nextSignal;
-    if (sig && sig.aspect === "R") target = Math.min(target, Math.sqrt(Math.max(0, 2 * 0.8 * (sig.dist - 30))));
+    if (sig && sig.aspect === "R") target = Math.min(target, Math.sqrt(Math.max(0, 2 * brakeA * (sig.dist - 30))));
     const h = this.nextHalt;
-    if (h) target = Math.min(target, Math.sqrt(Math.max(0, 2 * 0.85 * (this.stopAt(h) - this.pos - 0.5))) + 0.2);
+    if (h) target = Math.min(target, Math.sqrt(Math.max(0, 2 * (this.emu ? 0.85 : 0.5) * (this.stopAt(h) - this.pos - 0.5))) + 0.2);
     const err = target - this.v;
     this.notch = (err > 2 ? 4 : err > 0.6 ? 2 : err > -0.3 ? 0 : err > -1.5 ? -2 : -4) as Notch;
     if (h && this.stopAt(h) - this.pos < 1.2) this.notch = -4;
@@ -541,12 +838,12 @@ export class LocalGame implements ArcadeGame {
     // Passengers off and on, in a rush at first.
     if (this.doors && this.dwellT > 3 && Math.random() < dt * 4) {
       const big = this.route[this.atHalt?.idx ?? 0].big;
-      const rate = big ? 70 : 32;
+      const rate = (big ? 70 : 32) * (this.emu ? 1 : 0.35);
       const first = this.next === 1;
       const off = first ? 0 : Math.round(rand(0, rate * 0.5));
       const on = Math.round(rand(rate * 0.2, rate * (this.up ? 0.7 : 0.4)));
       const out = Math.min(this.passengers, off);
-      this.passengers = Math.min(5200, this.passengers - out + on);
+      this.passengers = Math.min(this.emu ? 5200 : Math.round(this.seats * 1.3), this.passengers - out + on);
       this.carried += out;
       this.points += out * 0.3;
     }
@@ -554,7 +851,7 @@ export class LocalGame implements ArcadeGame {
     if (!this.guardReady && this.dwellT <= 0) {
       this.guardReady = true;
       this.ev.onSound?.("bell");
-      this.say("GUARD: READY ✓", "Ding ding! Release the brake and power up", "good");
+      this.say("GUARD: READY ✓", this.emu ? "Ding ding! Release the brake and power up" : "Green flag and whistle. Release the brake and power up", "good");
     }
     // Moving off before the guard's bell leaves people behind.
     if (this.v > 0.5) {
@@ -574,12 +871,10 @@ export class LocalGame implements ArcadeGame {
     const h = this.nextHalt;
     if (!h) return;
     const s = this.route[h.idx];
-    this.say(`NEXT: ${s.en.toUpperCase()}`, `पुढील स्थानक ${s.mr} • अगला स्टेशन ${s.mr}`, "info");
-    this.speak([
-      { text: `पुढील स्थानक ${s.mr}`, lang: "mr-IN" },
-      { text: `अगला स्टेशन ${s.mr}`, lang: "hi-IN" },
-      { text: `The next station is ${s.en}`, lang: "en-IN" },
-    ]);
+    const mr = this.routeDef.langs.includes("mr");
+    this.say(`NEXT: ${s.en.toUpperCase()}`, mr ? `पुढील स्थानक ${s.mr} • अगला स्टेशन ${s.mr}` : `अगला स्टेशन ${s.mr}`, "info");
+    // On-board announcement (no chime): the next station.
+    if (!this.freight) this.speak(this.announce(`पुढील स्थानक ${s.mr}`, `अगला स्टेशन ${s.mr} है.`, `The next station is ${spoken(s)}.`));
   }
 
   private updateRun() {
@@ -589,14 +884,28 @@ export class LocalGame implements ArcadeGame {
     const togo = stop - this.pos;
     const s = this.route[h.idx];
     const terminus = h.idx === this.route.length - 1;
-    if (togo < 650 && this.announcedApproach !== this.next) {
+    const ends = terminus && this.terminates;
+    if (togo < 650 && this.announcedApproach !== this.next && !this.emu) {
+      this.announcedApproach = this.next;
+      // The station's announcement as the train comes in: number, name, from, to, platform.
+      if (!this.freight) {
+        const id = this.identity;
+        const { from, to } = this.ends;
+        this.pa(
+          `यात्रीगण कृपया ध्यान दें. गाड़ी संख्या ${digits(id.no, "hi")}, ${from.hi} से ${to.hi} जाने वाली ${id.hi}, थोड़ी ही देर में प्लेटफ़ॉर्म संख्या ${h.platform} पर आ रही है.${ends ? " यह गाड़ी यहीं समाप्त होगी." : ""}`,
+          `May I have your attention please. Train number ${digits(id.no, "en")}, ${id.en} from ${from.en} to ${to.en}, is arriving shortly on platform number ${h.platform}.${ends ? " This train will terminate here." : ""}`,
+          `प्रवाशांनी कृपया लक्ष द्यावे. गाडी क्रमांक ${digits(id.no, "mr")}, ${from.hi} ते ${to.hi} जाणारी ${id.mr}, थोड्याच वेळात फलाट क्रमांक ${h.platform} वर येत आहे.`,
+        );
+      }
+    }
+    if (togo < 650 && this.announcedApproach !== this.next && this.emu) {
       this.announcedApproach = this.next;
       const side = h.left;
-      this.speak([
-        { text: `${s.mr} स्थानक. ${terminus ? "ही गाडी इथेच थांबते." : `दरवाजे ${side ? "डाव्या" : "उजव्या"} बाजूला उघडतील.`}`, lang: "mr-IN" },
-        { text: `${s.mr} स्टेशन. ${terminus ? "यह गाड़ी यहीं तक है." : `दरवाज़े ${side ? "बाईं" : "दाईं"} तरफ़ खुलेंगे.`}`, lang: "hi-IN" },
-        { text: `${s.en}. ${terminus ? "This train terminates here." : `Doors will open on the ${side ? "left" : "right"} side.`}`, lang: "en-IN" },
-      ]);
+      this.speak(this.announce(
+        `${s.mr} स्थानक. ${terminus ? "ही गाडी इथेच थांबते." : `दरवाजे ${side ? "डाव्या" : "उजव्या"} बाजूला उघडतील.`}`,
+        `${s.mr} स्टेशन. ${terminus ? "यह गाड़ी यहीं तक है." : `दरवाज़े ${side ? "बाईं" : "दाईं"} तरफ़ खुलेंगे.`}`,
+        `${s.en}. ${terminus ? "This train terminates here." : `Doors will open on the ${side ? "left" : "right"} side.`}`,
+      ));
     }
     // The buffer stops at the terminus.
     if (terminus && this.pos > stop + BUFFER) {
@@ -611,12 +920,12 @@ export class LocalGame implements ArcadeGame {
       this.v = 0;
     }
     // Stopped alongside the platform: a halt. Stopped further back (at a signal) is just waiting.
-    if (this.v < 0.05 && this.notch <= 0 && togo < 45 && togo > -PLATFORM_LEN * 0.6) {
+    if (this.v < 0.05 && this.notch <= 0 && togo < 45 && togo > -this.platformLen * 0.6) {
       this.arrive(h, -togo);
       return;
     }
     // Ran through the platform without stopping.
-    if (togo <= -PLATFORM_LEN * 0.6) {
+    if (togo <= -this.platformLen * 0.6) {
       this.points -= 300;
       this.stats.overshoots++;
       this.rating -= 1;
@@ -701,18 +1010,37 @@ export class LocalGame implements ArcadeGame {
       title: `${last.en.toUpperCase()} • DUTY COMPLETE`,
       grade,
       lines: [
-        `${this.fast ? "Fast" : "Slow"} local, ${this.route[0].en} → ${last.en}: ${Math.floor(this.t / 60)} min ${Math.round(this.t % 60)} s`,
+        `${this.emu ? (this.fast ? "Fast local" : "Slow local") : `${this.serviceName}, ${LOCOS[this.rake.loco].cls} + ${this.rake.coaches.length}`}, ${this.route[0].en} → ${last.en}: ${Math.floor(this.t / 60)} min ${Math.round(this.t % 60)} s`,
         `Perfect stops ${st.perfect}/${stops} • On time ${st.onTime}/${stops}`,
         `Bad stops ${st.overshoots} • Overspeed trips ${st.overspeed} • Late ${st.late}`,
         `Passengers carried ${this.carried.toLocaleString()} • Score ${this.score.toLocaleString()}`,
       ],
     };
     this.ev.onSound?.("cheer");
-    this.speak([
-      { text: `${last.mr}. ही गाडी इथेच थांबते. कृपया सर्व प्रवाशांनी उतरावे.`, lang: "mr-IN" },
-      { text: `${last.mr}. यह गाड़ी यहीं तक है. कृपया सभी यात्री उतर जाएं.`, lang: "hi-IN" },
-      { text: `${last.en}. This train terminates here. Thank you for travelling with Central Railway.`, lang: "en-IN" },
-    ]);
+    if (this.emu)
+      this.speak(this.announce(
+        `${last.mr}. ही गाडी इथेच थांबते. कृपया सर्व प्रवाशांनी उतरावे.`,
+        `${last.mr}. यह गाड़ी यहीं तक है. कृपया सभी यात्री उतर जाएं.`,
+        `${spoken(last)}. This train terminates here. Thank you for travelling with us.`,
+      ));
+    else if (!this.freight) {
+      const id = this.identity;
+      const pf = this.halts[this.halts.length - 1].platform;
+      const { from, to } = this.ends;
+      if (this.terminates)
+        this.pa(
+          `यात्रीगण कृपया ध्यान दें. गाड़ी संख्या ${digits(id.no, "hi")}, ${id.hi}, प्लेटफ़ॉर्म संख्या ${pf} पर आ चुकी है. यह गाड़ी यहीं समाप्त होती है. कृपया अपना सामान साथ ले जाएं. आपकी यात्रा मंगलमय हो.`,
+          `May I have your attention please. Train number ${digits(id.no, "en")}, ${id.en}, has arrived on platform number ${pf}. This train terminates here. Please take all your belongings with you. We wish you a pleasant journey.`,
+          `प्रवाशांनी कृपया लक्ष द्यावे. गाडी क्रमांक ${digits(id.no, "mr")}, ${id.mr}, फलाट क्रमांक ${pf} वर आली आहे. ही गाडी इथेच थांबते. आपला प्रवास सुखाचा होवो.`,
+        );
+      // A through train: it goes on beyond your stretch (the next crew takes over here).
+      else
+        this.pa(
+          `यात्रीगण कृपया ध्यान दें. गाड़ी संख्या ${digits(id.no, "hi")}, ${from.hi} से ${to.hi} जाने वाली ${id.hi}, प्लेटफ़ॉर्म संख्या ${pf} पर आ चुकी है.`,
+          `May I have your attention please. Train number ${digits(id.no, "en")}, ${id.en} from ${from.en} to ${to.en}, has arrived on platform number ${pf}.`,
+          `प्रवाशांनी कृपया लक्ष द्यावे. गाडी क्रमांक ${digits(id.no, "mr")}, ${from.hi} ते ${to.hi} जाणारी ${id.mr}, फलाट क्रमांक ${pf} वर आली आहे.`,
+        );
+    }
   }
 
   private speak(lines: Speech[]) {
@@ -723,6 +1051,23 @@ export class LocalGame implements ArcadeGame {
     this.banner = { text, sub, t: 3.4, tone };
   }
 }
+
+const DIGITS = {
+  hi: ["शून्य", "एक", "दो", "तीन", "चार", "पाँच", "छह", "सात", "आठ", "नौ"],
+  mr: ["शून्य", "एक", "दोन", "तीन", "चार", "पाच", "सहा", "सात", "आठ", "नऊ"],
+  en: ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"],
+};
+
+/** A train number read digit by digit, as the announcers do: "one two nine seven one". */
+export function digits(no: string, lang: keyof typeof DIGITS) {
+  return no
+    .split("")
+    .map((d) => DIGITS[lang][Number(d)] ?? d)
+    .join(" ");
+}
+
+/** How a station is said in English (the boards abbreviate some). */
+const spoken = (s: Station) => s.spoken ?? s.en;
 
 /** 08:05:30 style. */
 export function fmtClock(sec: number) {

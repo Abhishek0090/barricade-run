@@ -3,14 +3,16 @@ import * as THREE from "three";
 import { hash } from "../shared/random";
 import { cachedTexture, centreText, disposeTree, mat, mesh } from "../shared/rig3d";
 import type { Scene3D } from "../shared/types";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import { addEnvironment } from "../shared/world3d";
 
-import { type Aspect, BUFFER, CAR_LEN, CARS, type LocalGame, MARKER, PLATFORM_LEN, SCALE, type Station } from "./engine";
+import { type Aspect, BUFFER, CAR_LEN, CARS, type LocalGame, type Station } from "./engine";
+import { rangeAt, type Theme } from "./routes";
+import { buildFreight, buildRake, mergeStatic } from "./stock3d";
+import { PRESETS } from "./trains";
 
 /**
- * Mumbai Local: Motorman in 3D. Everything is placed relative to the front of your train, which sits
+ * Rail Yatra in 3D (Mumbai Local is one of its routes). Everything is placed relative to the front of your train, which sits
  * at the world origin and faces -z: a point p metres along the line is at world z = game.pos - p.
  * Your line is at x = 0, the opposite slow line at DOWN_X and the two fast lines further right.
  */
@@ -336,8 +338,8 @@ function kmPostTex(km: number) {
 }
 
 /** Sky and a far skyline, wrapped round a cylinder. The horizon is 3/4 of the way down. */
-function skylineTex(evening: boolean) {
-  return cachedTexture(`local-skyline|${evening}`, 2048, 512, (c) => {
+function skylineTex(evening: boolean, hills = false, flat = false) {
+  return cachedTexture(`local-skyline|${evening}|${hills}|${flat}`, 2048, 512, (c) => {
     const H = 384;
     const sky = c.createLinearGradient(0, 0, 0, H);
     if (evening) {
@@ -357,6 +359,27 @@ function skylineTex(evening: boolean) {
     sun.addColorStop(1, "rgba(255,240,200,0)");
     c.fillStyle = sun;
     c.fillRect(sx - 160, H - 230, 320, 320);
+    if (hills) {
+      // Ranges of hills, far and pale to near and green (the Sahyadri, or a low horizon over the plains).
+      const ranges: [number, number, string, string][] = [
+        [150, 0.004, evening ? "#4b4466" : "#9fb2c4", evening ? "#3d3858" : "#8fa6b8"],
+        [100, 0.007, evening ? "#3a3a52" : "#7f9a8a", evening ? "#33344a" : "#6f8f78"],
+        [60, 0.012, evening ? "#2e3442" : "#5f7f55", evening ? "#2a2f3c" : "#557a4a"],
+      ];
+      ranges.forEach(([amp0, f, col], r) => {
+        // The plains: a low line of distant trees and hills instead of mountains.
+        const amp = flat ? amp0 * 0.16 : amp0;
+        c.fillStyle = col;
+        c.beginPath();
+        c.moveTo(0, H);
+        for (let x = 0; x <= 2048; x += 16) c.lineTo(x, H - amp * (0.45 + 0.35 * Math.sin(x * f + r * 2) + 0.2 * Math.sin(x * f * 3.1 + r)) - hash(x, r + 5) * 6);
+        c.lineTo(2048, H);
+        c.fill();
+      });
+      c.fillStyle = evening ? "#3d3448" : "#a9b18e";
+      c.fillRect(0, H, 2048, 512 - H);
+      return;
+    }
     c.fillStyle = evening ? "#3a3352" : "#9eabb9";
     c.beginPath();
     c.moveTo(0, H);
@@ -382,50 +405,6 @@ function skylineTex(evening: boolean) {
     c.fillStyle = evening ? "#3d3448" : "#c9c4b8";
     c.fillRect(0, H, 2048, 512 - H);
   });
-}
-
-/**
- * Bakes every single-material mesh under root into one mesh per material, so a train or a station
- * draws in a couple of dozen calls instead of hundreds. Multi-material meshes, sprites and instanced
- * meshes are left alone, as is anything tagged userData.keep.
- */
-function mergeStatic<T extends THREE.Object3D>(root: T): T {
-  root.updateMatrixWorld(true);
-  const inv = root.matrixWorld.clone().invert();
-  const byMat = new Map<THREE.Material, { geos: THREE.BufferGeometry[]; cast: boolean }>();
-  const gone: THREE.Mesh[] = [];
-  root.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh || (m as THREE.InstancedMesh).isInstancedMesh || Array.isArray(m.material) || m.userData.keep) return;
-    let parent = m.parent;
-    while (parent && parent !== root) {
-      if (parent.userData.keep) return;
-      parent = parent.parent;
-    }
-    const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-    for (const name of Object.keys(geo.attributes)) if (name !== "position" && name !== "normal" && name !== "uv") geo.deleteAttribute(name);
-    if (!geo.attributes.uv || !geo.attributes.normal) return;
-    geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
-    const entry = byMat.get(m.material) ?? { geos: [], cast: false };
-    entry.geos.push(geo);
-    entry.cast ||= m.castShadow;
-    byMat.set(m.material, entry);
-    gone.push(m);
-  });
-  for (const m of gone) {
-    m.removeFromParent();
-    m.geometry.dispose();
-  }
-  for (const [material, { geos, cast }] of byMat) {
-    const merged = mergeGeometries(geos);
-    for (const g of geos) g.dispose();
-    if (!merged) continue;
-    const mm = new THREE.Mesh(merged, material);
-    mm.castShadow = cast;
-    mm.receiveShadow = true;
-    root.add(mm);
-  }
-  return root;
 }
 
 // ---- the train ----------------------------------------------------------------------------
@@ -594,6 +573,176 @@ function buildCab() {
   return { cab, power, brake };
 }
 
+/**
+ * Inside a locomotive cab, in train coordinates (front of the engine at z = 0). The electric has a windscreen
+ * leaning back over its nose; the diesel looks out over the short hood through an upright one. Grey-blue walls,
+ * a sloping desk with two driver displays and gauges, the master controller on the left, the brake handles in the
+ * middle, the assistant's seat on the right.
+ */
+interface CabShape {
+  width: number;
+  floor: number;
+  ceiling: number;
+  /** Windscreen bottom and top: [z, y]. */
+  screenLow: [number, number];
+  screenHigh: [number, number];
+  back: number;
+}
+
+type CabKind = "wap7" | "wdm3a" | "t18";
+
+const CAB_SHAPES: Record<CabKind, CabShape> = {
+  t18: { width: 2.9, floor: 1.75, ceiling: 3.85, screenLow: [2.45, 2.88], screenHigh: [3.6, 3.68], back: 6.6 },
+  wap7: { width: 3.05, floor: 2.05, ceiling: 4.0, screenLow: [0.05, 2.62], screenHigh: [0.55, 3.78], back: 3.4 },
+  wdm3a: { width: 2.76, floor: 2.1, ceiling: 4.05, screenLow: [3.55, 2.95], screenHigh: [3.55, 3.95], back: 6.1 },
+};
+
+function deskTex() {
+  return cachedTexture("loco-desk", 1024, 256, (c) => {
+    c.fillStyle = "#2b343a";
+    c.fillRect(0, 0, 1024, 256);
+    // Two driver displays: speed and limits on the left, traction and brake pipe on the right.
+    const screen = (x: number, title: string, lines: string[]) => {
+      c.fillStyle = "#111518";
+      c.beginPath();
+      c.roundRect(x - 6, 18, 232, 150, 10);
+      c.fill();
+      c.fillStyle = "#0c2a3a";
+      c.fillRect(x, 24, 220, 138);
+      c.fillStyle = "#4cc9f0";
+      c.font = "800 16px ui-monospace, Consolas, monospace";
+      c.fillText(title, x + 12, 46);
+      c.fillStyle = "#e9f5ff";
+      c.font = "700 14px ui-monospace, Consolas, monospace";
+      lines.forEach((l, i) => c.fillText(l, x + 12, 76 + i * 24));
+      c.fillStyle = "#2ec4b6";
+      c.fillRect(x + 12, 140, 150, 8);
+    };
+    screen(300, "DDU  SPEED", ["LIMIT    110", "MODE     MAIN", "VCD      OK"]);
+    screen(560, "TRACTION", ["TE   kN   0", "BP   5.0 kg", "MR   9.8 kg"]);
+    const gauge = (x: number, y: number, r: number, label: string, v: number) => {
+      c.fillStyle = "#f4f1e8";
+      c.beginPath();
+      c.arc(x, y, r, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = "#111";
+      c.lineWidth = 3;
+      c.stroke();
+      for (let i = 0; i <= 8; i++) {
+        const a = Math.PI * 0.75 + (i / 8) * Math.PI * 1.5;
+        c.beginPath();
+        c.moveTo(x + Math.cos(a) * r * 0.8, y + Math.sin(a) * r * 0.8);
+        c.lineTo(x + Math.cos(a) * r * 0.95, y + Math.sin(a) * r * 0.95);
+        c.stroke();
+      }
+      c.strokeStyle = "#d62828";
+      const a = Math.PI * 0.75 + v * Math.PI * 1.5;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(x + Math.cos(a) * r * 0.75, y + Math.sin(a) * r * 0.75);
+      c.stroke();
+      c.font = "700 12px system-ui";
+      c.fillStyle = "#111";
+      c.textAlign = "center";
+      c.fillText(label, x, y + r * 0.55);
+      c.textAlign = "left";
+    };
+    gauge(110, 92, 70, "km/h", 0.05);
+    gauge(880, 70, 46, "BP", 0.55);
+    gauge(970, 70, 40, "BC", 0.1);
+    // Switch panel and lamps.
+    for (let i = 0; i < 12; i++) {
+      c.fillStyle = ["#2a9d3a", "#f2b705", "#d62828", "#3a86ff"][i % 4];
+      c.beginPath();
+      c.arc(830 + (i % 6) * 30, 170 + Math.floor(i / 6) * 30, 9, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.fillStyle = "#1a1f23";
+    c.fillRect(260, 200, 520, 40);
+    c.fillStyle = "#c9ced4";
+    c.font = "800 14px system-ui";
+    c.fillText("HEAD LIGHT   FLASHER   WIPER   HORN   SANDER   VCD   PANTO", 276, 226);
+  });
+}
+
+function buildLocoCab(kind: CabKind) {
+  const S = CAB_SHAPES[kind];
+  const cab = new THREE.Group();
+  const wall = mat("#7f949e", 0.75, 0.1);
+  const trim = mat("#38454c", 0.6, 0.3);
+  const dark = mat("#1e2428", 0.6, 0.3);
+  const W = S.width / 2;
+  const [zl, yl] = S.screenLow;
+  const [zh, yh] = S.screenHigh;
+  const lean = Math.atan2(zh - zl, yh - yl);
+  const screenLen = Math.hypot(zh - zl, yh - yl);
+  const midZ = (zl + zh) / 2;
+  const midY = (yl + yh) / 2;
+  // Windscreen frame: sill, header, the side posts and the centre pillar, all leaning with the glass.
+  const framePart = (x: number, w: number) => {
+    const p = mesh(new THREE.BoxGeometry(w, screenLen + 0.1, 0.12), trim, cab, x, midY, midZ + 0.05);
+    p.rotation.x = -lean;
+  };
+  framePart(0, 0.16);
+  framePart(-W + 0.08, 0.2);
+  framePart(W - 0.08, 0.2);
+  mesh(new THREE.BoxGeometry(S.width, 0.16, 0.5), trim, cab, 0, yl - 0.04, zl + 0.2);
+  mesh(new THREE.BoxGeometry(S.width, S.ceiling - yh + 0.1, 0.4), wall, cab, 0, (yh + S.ceiling) / 2, zh + 0.15);
+  // Tinted sun visors at the top of each pane.
+  for (const x of [-W / 2, W / 2]) {
+    const v = mesh(new THREE.BoxGeometry(W - 0.25, 0.32, 0.02), new THREE.MeshStandardMaterial({ color: "#20262b", transparent: true, opacity: 0.75, roughness: 0.3 }), cab, x, yh - 0.22, zh + 0.12);
+    v.rotation.x = -lean;
+    v.castShadow = false;
+  }
+  // Wipers parked on the glass.
+  for (const x of [-W / 2 - 0.2, W / 2 - 0.2]) {
+    const w = mesh(new THREE.BoxGeometry(0.03, 0.8, 0.03), dark, cab, x, yl + 0.4, zl + 0.2);
+    w.rotation.set(-lean, 0, 0.55);
+  }
+  // Desk: from under the windscreen back towards the driver, sloping down; the displays and gauges on top.
+  const deskZ0 = zl + 0.25;
+  const deskZ1 = zl + 1.1;
+  const deskTop = new THREE.MeshStandardMaterial({ map: deskTex(), roughness: 0.6 });
+  const desk = mesh(new THREE.BoxGeometry(S.width - 0.1, 0.12, deskZ1 - deskZ0), [dark, dark, deskTop, dark, dark, dark], cab, 0, yl - 0.08, (deskZ0 + deskZ1) / 2);
+  desk.rotation.x = 0.28;
+  mesh(new THREE.BoxGeometry(S.width - 0.1, yl - S.floor - 0.1, 0.12), trim, cab, 0, (yl + S.floor) / 2 - 0.1, deskZ1 + 0.05);
+  // Side walls with sliding windows, the ceiling with a lamp, the back wall with its door, the floor.
+  for (const side of [-1, 1]) {
+    const x = side * W;
+    const z0 = Math.min(zl, zh);
+    const len = S.back - z0;
+    mesh(new THREE.BoxGeometry(0.08, 3.0 - S.floor + 0.05, len), wall, cab, x, (3.0 + S.floor) / 2, z0 + len / 2);
+    mesh(new THREE.BoxGeometry(0.08, S.ceiling - 3.75, len), wall, cab, x, (S.ceiling + 3.75) / 2, z0 + len / 2);
+    mesh(new THREE.BoxGeometry(0.08, 0.76, 0.5), wall, cab, x, 3.37, z0 + 0.25);
+    mesh(new THREE.BoxGeometry(0.08, 0.76, len - 1.6), wall, cab, x, 3.37, z0 + 1.6 + (len - 1.6) / 2);
+    mesh(new THREE.BoxGeometry(0.1, 0.05, 1.1), trim, cab, x - side * 0.02, 3.0, z0 + 1.05);
+  }
+  mesh(new THREE.BoxGeometry(S.width, 0.06, S.back - Math.min(zl, zh) + 0.2), mat("#d8dcd9", 0.8), cab, 0, S.ceiling, (S.back + Math.min(zl, zh)) / 2);
+  mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.05, 16), new THREE.MeshBasicMaterial({ color: 0xf7f2dc }), cab, 0, S.ceiling - 0.04, S.back - 1);
+  mesh(new THREE.BoxGeometry(S.width, S.ceiling - S.floor, 0.08), wall, cab, 0, (S.ceiling + S.floor) / 2, S.back);
+  mesh(new THREE.BoxGeometry(0.8, 1.9, 0.04), trim, cab, 0.6, S.floor + 0.95, S.back - 0.05);
+  mesh(new THREE.BoxGeometry(S.width, 0.06, S.back - Math.min(zl, zh)), mat("#3a3a3a", 0.9), cab, 0, S.floor, (S.back + Math.min(zl, zh)) / 2);
+  // Assistant's seat on the right.
+  mesh(new THREE.BoxGeometry(0.55, 0.12, 0.55), mat("#2f3b44", 0.8), cab, W - 0.6, S.floor + 0.55, deskZ1 + 0.9);
+  mesh(new THREE.BoxGeometry(0.55, 0.65, 0.1), mat("#2f3b44", 0.8), cab, W - 0.6, S.floor + 0.95, deskZ1 + 1.15);
+  mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.5, 8), dark, cab, W - 0.6, S.floor + 0.25, deskZ1 + 0.9);
+  // Master controller (left), automatic and independent brake handles (centre).
+  const power = new THREE.Group();
+  mesh(new THREE.BoxGeometry(0.22, 0.2, 0.3), dark, power, 0, -0.05, 0);
+  mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.34, 8), mat("#9aa0a6", 0.3, 0.8), power, 0, 0.17, 0);
+  mesh(new THREE.SphereGeometry(0.06, 12, 10), mat("#111", 0.4), power, 0, 0.36, 0);
+  power.position.set(-W + 0.55, yl + 0.06, deskZ1 - 0.25);
+  cab.add(power);
+  const brake = new THREE.Group();
+  mesh(new THREE.BoxGeometry(0.04, 0.04, 0.34), mat("#9aa0a6", 0.3, 0.8), brake, 0, 0, -0.17);
+  mesh(new THREE.BoxGeometry(0.1, 0.08, 0.08), mat("#c1272d", 0.5), brake, 0, 0, -0.34);
+  brake.position.set(-0.15, yl + 0.1, deskZ1 - 0.1);
+  cab.add(brake);
+  const indep = mesh(new THREE.BoxGeometry(0.04, 0.04, 0.26), mat("#9aa0a6", 0.3, 0.8), cab, 0.15, yl + 0.1, deskZ1 - 0.2);
+  indep.rotation.y = 0.3;
+  return { cab, power, brake };
+}
+
 // ---- stations ----------------------------------------------------------------------------
 
 interface StationView {
@@ -650,7 +799,30 @@ function buildCsmt() {
   return csmt;
 }
 
-function buildStation(st: Station, left: boolean, terminus: boolean): StationView {
+/** A station building behind the platform on the long-distance routes: cream walls, a tiled roof, the name. */
+function stationHouse(st: Station) {
+  const g = new THREE.Group();
+  const wall = mat("#efe0c0", 0.85);
+  const roof = mat("#8c3b2a", 0.8);
+  mesh(new THREE.BoxGeometry(10, 7, 40), wall, g, 0, 3.5, 0);
+  const r = mesh(new THREE.CylinderGeometry(6.2, 6.2, 41, 3, 1), roof, g, 0, 7.9, 0);
+  r.rotation.set(Math.PI / 2, 0, Math.PI / 2);
+  r.scale.set(1, 1, 0.45);
+  for (let z = -16; z <= 16; z += 4) mesh(new THREE.BoxGeometry(0.1, 2.2, 1.4), mat("#5a3a24", 0.7), g, -5.02, 2.2, z).castShadow = false;
+  const name = cachedTexture(`house|${st.en}`, 512, 96, (c) => {
+    c.fillStyle = "#ffd60a";
+    c.fillRect(0, 0, 512, 96);
+    centreText(c, `${st.mr}  •  ${st.en.toUpperCase()}`, 256, 50, 36, "#111", 490);
+  });
+  const b = new THREE.Mesh(new THREE.PlaneGeometry(16, 3), new THREE.MeshStandardMaterial({ map: name }));
+  b.position.set(-5.05, 5.6, 0);
+  b.rotation.y = -Math.PI / 2;
+  g.add(b);
+  return g;
+}
+
+function buildStation(st: Station, left: boolean, terminus: boolean, PLATFORM_LEN: number, emu: boolean): StationView {
+  const MARKER = PLATFORM_LEN / 2 - 8;
   const g = new THREE.Group();
   const s0 = left ? -1 : 1;
   const sides = st.big || terminus ? [s0, -s0] : [s0];
@@ -713,7 +885,7 @@ function buildStation(st: Station, left: boolean, terminus: boolean): StationVie
       mesh(new THREE.BoxGeometry(1.6, 0.1, 3.4), mat("#c1272d", 0.6), g, s * (PLAT_EDGE + 7.6), PLAT_Y + 2.4, -30);
     }
     // Crowd waiting along the platform.
-    const n = Math.round((st.big ? 130 : 75) / (si === 0 ? 1 : 2));
+    const n = Math.round(((st.big ? 130 : 75) * Math.min(1.8, PLATFORM_LEN / 260)) / (si === 0 ? 1 : 2) / (emu ? 1 : 1.6));
     for (let i = 0; i < n; i++) {
       const z = (hash(i, st.km * 10 + si) - 0.5) * (PLATFORM_LEN - 30);
       const x = s * (PLAT_EDGE + 1.6 + hash(i, 7 + si) * 5.5);
@@ -731,15 +903,27 @@ function buildStation(st: Station, left: boolean, terminus: boolean): StationVie
       centreText(c, String(n), 64, 70, 76, "#111", 110);
       centreText(c, "CAR STOP", 64, 132, 18, "#111", 110);
     });
-  for (const [n, z] of [
-    [12, -MARKER],
-    [9, -MARKER + 60],
-  ] as const) {
-    const b = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.0), new THREE.MeshStandardMaterial({ map: markerTex(n), roughness: 0.5 }));
+  // Engine trains: a STOP board where the engine stops.
+  const stopTex = cachedTexture("engine-stop", 128, 160, (c) => {
+    c.fillStyle = "#111";
+    c.fillRect(0, 0, 128, 160);
+    c.fillStyle = "#f4f4f2";
+    c.fillRect(6, 6, 116, 148);
+    centreText(c, "STOP", 64, 62, 40, "#c1121f", 110);
+    centreText(c, "ENGINE", 64, 112, 20, "#111", 110);
+  });
+  for (const [n, z] of (emu
+    ? [
+        [12, -MARKER],
+        [9, -MARKER + 60],
+      ]
+    : [[0, -MARKER]]) as [number, number][]) {
+    const b = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.0), new THREE.MeshStandardMaterial({ map: n ? markerTex(n) : stopTex, roughness: 0.5 }));
     b.position.set(s0 * (PLAT_EDGE + 0.9), PLAT_Y + 2.3, z);
     g.add(b);
-    mesh(new THREE.BoxGeometry(0.08, 2.3, 0.08), mat("#333"), g, s0 * (PLAT_EDGE + 0.9), PLAT_Y + 1.15, z + 0.05);
-    if (n === 12) mesh(new THREE.BoxGeometry(0.6, 0.012, 0.25), mat("#ffffff", 0.5), g, s0 * (PLAT_EDGE + 0.4), PLAT_Y + 0.01, z).castShadow = false;
+    // The post stands behind the board (the board faces the oncoming train).
+    mesh(new THREE.BoxGeometry(0.08, 2.3, 0.08), mat("#333"), g, s0 * (PLAT_EDGE + 0.9), PLAT_Y + 1.15, z - 0.06);
+    if (n === 12 || n === 0) mesh(new THREE.BoxGeometry(0.6, 0.012, 0.25), mat("#ffffff", 0.5), g, s0 * (PLAT_EDGE + 0.4), PLAT_Y + 0.01, z).castShadow = false;
   }
   // Foot overbridge across all the tracks.
   const fob = mat("#8b8f94", 0.7, 0.2);
@@ -776,6 +960,12 @@ function buildStation(st: Station, left: boolean, terminus: boolean): StationVie
       b.position.set(4, 0, -(MARKER + 70));
       g.add(b);
     }
+  }
+  if (!emu && st.big) {
+    const h = stationHouse(st);
+    h.position.set(s0 * (PLAT_EDGE + PLAT_W + 6), 0, 0);
+    if (s0 > 0) h.rotation.y = Math.PI;
+    g.add(h);
   }
   mergeStatic(g);
   const people = new People(g, crowd.length);
@@ -833,6 +1023,7 @@ function showAspect(s: SignalView, a: Aspect) {
 
 export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene3D<LocalGame>> {
   const coarse = window.matchMedia("(pointer: coarse)").matches;
+  const showroom = location.hash === "#showroom";
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !coarse, powerPreference: "high-performance" });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -899,7 +1090,10 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
   const railMat = mat("#c9ced4", 0.25, 0.9);
   const wireMat = mat("#3a3a3a", 0.5, 0.6);
   const railGeo = new THREE.BoxGeometry(0.08, 0.16, TRACK_LEN);
+  /** The two fast lines (Mumbai only): beds, rails and wires, hidden on 2-track routes. */
+  const fastLines: THREE.Object3D[] = [];
   for (const x of [0, DOWN_X, ...FAST_X]) {
+    const before = world.children.length;
     const bed = new THREE.Mesh(new THREE.PlaneGeometry(3.8, TRACK_LEN), ballastMat);
     bed.rotation.x = -Math.PI / 2;
     bed.position.set(x, 0.01, TRACK_MID);
@@ -909,6 +1103,7 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
     // Contact and catenary wires.
     mesh(new THREE.BoxGeometry(0.03, 0.03, TRACK_LEN), wireMat, world, x, WIRE_Y, TRACK_MID).castShadow = false;
     mesh(new THREE.BoxGeometry(0.02, 0.02, TRACK_LEN), wireMat, world, x, WIRE_Y + 1.1, TRACK_MID).castShadow = false;
+    if (FAST_X.includes(x)) fastLines.push(...world.children.slice(before));
   }
   // Thane creek water (shown only on that stretch).
   const water = new THREE.Mesh(new THREE.PlaneGeometry(220, 1), new THREE.MeshStandardMaterial({ color: "#4f6f78", roughness: 0.15, metalness: 0.4 }));
@@ -924,16 +1119,25 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
   // Overhead masts every 60 m, as a pool that walks with the train.
   const MAST_GAP = 60;
   const steel = mat("#8b9097", 0.6, 0.5);
-  const masts = Array.from({ length: 32 }, () => {
+  const makeMast = (four: boolean) => {
     const m = new THREE.Group();
     mesh(new THREE.BoxGeometry(0.3, 7.4, 0.3), steel, m, -3.3, 3.7, 0);
     mesh(new THREE.BoxGeometry(3.6, 0.1, 0.1), steel, m, -1.5, WIRE_Y + 1.1, 0).castShadow = false;
     mesh(new THREE.BoxGeometry(0.06, 1.2, 0.06), steel, m, 0, WIRE_Y + 0.55, 0).castShadow = false;
-    for (const x of [DOWN_X - 3, FAST_X[1] + 3]) mesh(new THREE.BoxGeometry(0.35, 8, 0.35), steel, m, x, 4, 0);
-    mesh(new THREE.BoxGeometry(FAST_X[1] - DOWN_X + 6, 0.45, 0.3), steel, m, (DOWN_X + FAST_X[1]) / 2, 7.8, 0);
+    if (four) {
+      for (const x of [DOWN_X - 3, FAST_X[1] + 3]) mesh(new THREE.BoxGeometry(0.35, 8, 0.35), steel, m, x, 4, 0);
+      mesh(new THREE.BoxGeometry(FAST_X[1] - DOWN_X + 6, 0.45, 0.3), steel, m, (DOWN_X + FAST_X[1]) / 2, 7.8, 0);
+    } else {
+      // Two-track line: a mast on the far side with its own arm over the other line.
+      mesh(new THREE.BoxGeometry(0.3, 7.4, 0.3), steel, m, DOWN_X + 3.3, 3.7, 0);
+      mesh(new THREE.BoxGeometry(3.6, 0.1, 0.1), steel, m, DOWN_X + 1.5, WIRE_Y + 1.1, 0).castShadow = false;
+      mesh(new THREE.BoxGeometry(0.06, 1.2, 0.06), steel, m, DOWN_X, WIRE_Y + 0.55, 0).castShadow = false;
+    }
     world.add(mergeStatic(m));
     return m;
-  });
+  };
+  const masts4 = Array.from({ length: 32 }, () => makeMast(true));
+  const masts2 = Array.from({ length: 32 }, () => makeMast(false));
 
   // City: instanced buildings with rooftop water tanks, hutments by the line, walls, trees and hills.
   const winTex = cachedTexture("local-windows", 128, 256, (c) => {
@@ -959,11 +1163,40 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
   const huts = new Scatter(unitBox, new THREE.MeshStandardMaterial({ roughness: 0.9 }), 360, city, false);
   const tarps = new Scatter(unitBox, new THREE.MeshStandardMaterial({ roughness: 0.7 }), 360, city, false);
   const walls = new Scatter(unitBox, new THREE.MeshStandardMaterial({ roughness: 0.9 }), 260, city, false);
-  const trees = new Scatter(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }), 420, city, false);
-  const hills = new Scatter(new THREE.ConeGeometry(1, 1, 9).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), 40, city, false);
+  const trees = new Scatter(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }), 1100, city, false);
+  const hills = new Scatter(new THREE.ConeGeometry(1, 1, 9).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), 90, city, false);
+  // Plains: fields; ghat: rock cuttings and waterfalls.
+  const fields = new Scatter(unitBox, new THREE.MeshStandardMaterial({ roughness: 1 }), 260, city, false);
+  const rocks = new Scatter(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }), 320, city, false);
+  const falls = new Scatter(unitBox, new THREE.MeshStandardMaterial({ roughness: 0.2, emissive: new THREE.Color(0x445566), transparent: true, opacity: 0.85 }), 24, city, false);
+  const FIELD = ["#6f9a3c", "#8fae4a", "#c9b45a", "#7c8f3a", "#a8a04c", "#5f8a3a", "#b98f52"];
+  const ROCK = ["#6b5f52", "#7a6c5c", "#5c5348", "#857563"];
   const BUILD = ["#efe8dc", "#e9dcc6", "#f2d4c9", "#cfdbe6", "#d8d5cf", "#f4e3c3", "#cbd5c0", "#e7c9b0", "#bfc6cc"];
   const HUT = ["#8fa0b5", "#c9b79c", "#a3755a", "#d6cfc2", "#7f8f6a", "#b0b7bd"];
   const TARP = ["#1f5fbf", "#2a6fd6", "#3a3a3a", "#1f5fbf", "#6b7b8c", "#c1272d"];
+  // Konkan: coconut palms, laterite cuttings, paddy, whitewashed houses under red Mangalore tiles.
+  const palmTrunks = new Scatter(new THREE.CylinderGeometry(0.13, 0.22, 1, 6).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }), 700, city, false);
+  const crownGeo = new THREE.ConeGeometry(1, 0.5, 14, 1, false);
+  {
+    // A star of seven drooping fronds: alternate rim points pulled in and up, the tips dropped.
+    const pos = crownGeo.getAttribute("position");
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      if (pos.getY(i) > 0 || Math.hypot(x, z) < 0.01) continue;
+      const step = Math.round(Math.atan2(z, x) / ((Math.PI * 2) / 14));
+      if (step % 2) {
+        pos.setXYZ(i, x * 0.3, pos.getY(i) + 0.2, z * 0.3);
+      } else pos.setY(i, pos.getY(i) - 0.35);
+    }
+    crownGeo.computeVertexNormals();
+  }
+  const palmCrowns = new Scatter(crownGeo, new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true, side: THREE.DoubleSide }), 700, city, false);
+  const PALM = ["#3f7a32", "#4d8a36", "#5a9440", "#3a6e2e"];
+  const PADDY = ["#7fbf3f", "#8fcf4a", "#6fae38", "#9fca5a", "#5f9a32"];
+  const LATERITE = ["#9c4f2e", "#b0603a", "#8a4a2c", "#a4583a"];
+  const KHOUSE = ["#efe6d4", "#e8d8b8", "#d9a06b", "#f2ece0", "#c98d5f"];
+  const KROOF = ["#a9472c", "#b85a35", "#9a3f27", "#b24e30"];
 
   // Track-side boards and signals.
   const speedBoards = Array.from({ length: 5 }, () => {
@@ -990,6 +1223,152 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
     return s;
   });
 
+  // Tunnels: a lining round each line, stone portals at both ends and the hill over the top.
+  const tunnelMat = mat("#2c2a27", 0.95);
+  const portalTex = repeatTex("tunnel-portal", 128, 128, 4, 2, (c) => {
+    c.fillStyle = "#857a69";
+    c.fillRect(0, 0, 128, 128);
+    c.strokeStyle = "rgba(0,0,0,0.25)";
+    for (let y = 0; y < 128; y += 16) {
+      for (let x = (y / 16) % 2 ? 0 : 16; x < 128; x += 32) c.strokeRect(x, y, 32, 16);
+    }
+  });
+  const portalMat = new THREE.MeshStandardMaterial({ map: portalTex, roughness: 0.9 });
+  const hillMat = new THREE.MeshStandardMaterial({ color: "#4f6b3a", roughness: 1, flatShading: true });
+  const tunnels = Array.from({ length: 3 }, () => {
+    const t = new THREE.Group();
+    const lining = new THREE.Group();
+    for (const x of [0, DOWN_X]) {
+      for (const dx of [-2.7, 2.7]) mesh(new THREE.BoxGeometry(0.6, 7, 1), tunnelMat, lining, x + dx, 3.5, 0);
+      mesh(new THREE.BoxGeometry(6, 0.6, 1), tunnelMat, lining, x, 7.2, 0);
+    }
+    t.add(lining);
+    const portals = [0, 1].map(() => {
+      const p = new THREE.Group();
+      mesh(new THREE.BoxGeometry(DOWN_X + 12, 11, 1.2), portalMat, p, DOWN_X / 2, 5.5, 0);
+      for (const x of [0, DOWN_X]) mesh(new THREE.BoxGeometry(5.0, 7.2, 1.3), tunnelMat, p, x, 3.6, 0).castShadow = false;
+      t.add(p);
+      return p;
+    });
+    const hill = mesh(new THREE.ConeGeometry(1, 1, 10).translate(0, 0.5, 0), hillMat, t, DOWN_X / 2, 0, 0);
+    hill.castShadow = false;
+    world.add(t);
+    return { t, lining, portals, hill };
+  });
+
+  // River bridges: steel Warren through-trusses over each line, on piers, with the river across the land.
+  const SPAN = 30;
+  const TRUSS_H = 7.3;
+  const trussMat = mat("#56606b", 0.6, 0.5);
+  const pierMat = mat("#a8a196", 0.9);
+  const riverMat = new THREE.MeshStandardMaterial({ color: "#3d6d78", roughness: 0.12, metalness: 0.35 });
+  /** A straight member between two points in the y-z plane. */
+  const strut = (parent: THREE.Object3D, x: number, y0: number, z0: number, y1: number, z1: number, w: number) => {
+    const dy = y1 - y0;
+    const dz = z1 - z0;
+    const m = mesh(new THREE.BoxGeometry(w, w, Math.hypot(dy, dz)), trussMat, parent, x, (y0 + y1) / 2, (z0 + z1) / 2);
+    m.rotation.x = Math.atan2(-dy, dz);
+    return m;
+  };
+  const makeSpan = () => {
+    const sp = new THREE.Group();
+    const P = SPAN / 5;
+    for (const x of [0, DOWN_X]) {
+      for (const dx of [-2.45, 2.45]) {
+        const X = x + dx;
+        mesh(new THREE.BoxGeometry(0.32, 0.6, SPAN), trussMat, sp, X, 0.3, -SPAN / 2);
+        mesh(new THREE.BoxGeometry(0.32, 0.4, SPAN - P), trussMat, sp, X, TRUSS_H, -SPAN / 2);
+        for (let i = 0; i < 5; i++) {
+          strut(sp, X, 0.5, -i * P, TRUSS_H, -(i + 0.5) * P, 0.26);
+          strut(sp, X, TRUSS_H, -(i + 0.5) * P, 0.5, -(i + 1) * P, 0.26);
+        }
+      }
+      // Top bracing over the line, clear of the wires.
+      for (let i = 0; i < 5; i++) mesh(new THREE.BoxGeometry(4.9, 0.18, 0.18), trussMat, sp, x, TRUSS_H, -(i + 0.5) * P).castShadow = false;
+    }
+    // Pier at the start of the span, standing in the river.
+    mesh(new THREE.BoxGeometry(DOWN_X + 9, 1.1, 2.6), pierMat, sp, DOWN_X / 2, -0.56, 0);
+    return mergeStatic(sp);
+  };
+  const bridges = Array.from({ length: 2 }, () => {
+    const b = new THREE.Group();
+    const river = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), riverMat);
+    river.rotation.x = -Math.PI / 2;
+    river.position.set(DOWN_X / 2, -0.07, 0);
+    river.scale.set(2600, 1, 1);
+    river.receiveShadow = true;
+    b.add(river);
+    const spans = Array.from({ length: 16 }, () => {
+      const sp = makeSpan();
+      b.add(sp);
+      return sp;
+    });
+    // The pier at the far bank.
+    const end = mesh(new THREE.BoxGeometry(DOWN_X + 9, 1.1, 2.6), pierMat, b, DOWN_X / 2, -0.56, 0);
+    world.add(b);
+    return { b, river, spans, end };
+  });
+
+  // Dudhsagar: a waterfall in tiers down a cliff beside the line, the water streaming.
+  const fallsTex = repeatTex("dudhsagar-water", 128, 256, 1, 2, (c) => {
+    c.clearRect(0, 0, 128, 256);
+    // Three broad strands of white water, streaked.
+    for (const [x0, w] of [
+      [6, 34],
+      [48, 30],
+      [88, 34],
+    ]) {
+      c.fillStyle = "rgba(240,248,252,0.75)";
+      c.fillRect(x0, 0, w, 256);
+    }
+    for (let i = 0; i < 420; i++) {
+      const x = hash(i, 31) * 128;
+      c.fillStyle = hash(i, 36) > 0.4 ? `rgba(255,255,255,${0.5 + hash(i, 32) * 0.5})` : "rgba(170,195,210,0.5)";
+      c.fillRect(x, hash(i, 33) * 256, 1 + hash(i, 34) * 3, 20 + hash(i, 35) * 70);
+    }
+  });
+  const fallsMat = new THREE.MeshStandardMaterial({ map: fallsTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, emissive: new THREE.Color(0x8899aa), emissiveMap: fallsTex, roughness: 0.3 });
+  const bigFalls = new THREE.Group();
+  {
+    // The cliff stands beyond the bridge on the left, its face turned towards the approaching train; the stream
+    // runs from the pool at its foot down to the river under the bridge.
+    const set = new THREE.Group();
+    set.rotation.y = -Math.PI / 4;
+    set.position.set(-9.6, 0, -39.6);
+    bigFalls.add(set);
+    const stream = new THREE.Mesh(new THREE.PlaneGeometry(26, 84), riverMat);
+    stream.rotation.x = -Math.PI / 2;
+    stream.position.set(-45, -0.065, -38);
+    bigFalls.add(stream);
+    const cliff = mesh(new THREE.ConeGeometry(1, 1, 9).translate(0, 0.5, 0), mat("#56604a", 1), set, -125, -2, 0);
+    cliff.scale.set(75, 170, 70);
+    cliff.castShadow = false;
+    // The face leans back with the cliff: atan(75 / 170) for this cone.
+    const lean = new THREE.Group();
+    lean.position.set(-82, 80, 0);
+    lean.rotation.z = Math.atan(75 / 170);
+    set.add(lean);
+    for (const [w, y, x] of [
+      [44, 0, 4],
+      [30, -10, 5],
+    ] as const) {
+      const sheet = new THREE.Mesh(new THREE.PlaneGeometry(w, 180), fallsMat);
+      sheet.rotation.y = Math.PI / 2;
+      sheet.position.set(x, y, 0);
+      lean.add(sheet);
+    }
+    // Spray at the foot.
+    for (let i = 0; i < 4; i++) {
+      const s = glow(0xffffff, 26 + i * 6);
+      s.position.set(-48 - i * 4, 6 + i * 3, (i - 1.5) * 9);
+      (s.material as THREE.SpriteMaterial).opacity = 0.35;
+      (s.material as THREE.SpriteMaterial).blending = THREE.NormalBlending;
+      set.add(s);
+    }
+    bigFalls.visible = false;
+    world.add(bigFalls);
+  }
+
   // Stations, built when they come near.
   const stations = new Map<string, StationView>();
 
@@ -997,7 +1376,18 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
   let trainKey = "";
   let train = new THREE.Group();
   scene.add(train);
-  const { cab, power, brake } = buildCab();
+  const emuCab = buildCab();
+  const locoCabs = { wap7: buildLocoCab("wap7"), wdm3a: buildLocoCab("wdm3a"), t18: buildLocoCab("t18") };
+  scene.add(locoCabs.wap7.cab, locoCabs.wdm3a.cab, locoCabs.t18.cab);
+  /** Which cab a train has: the WAG-9 shares the WAP-7's. */
+  const cabOf = (g: LocalGame): CabKind => (g.rake.loco === "wdm3a" ? "wdm3a" : g.rake.loco === "t18" ? "t18" : "wap7");
+  /** Driver's eye, and the headlights, per cab. */
+  const EYE: Record<CabKind, { y: number; z: number; lampY: number; lampZ: number }> = {
+    wap7: { y: 3.35, z: 2.25, lampY: 4.2, lampZ: 0.2 },
+    wdm3a: { y: 3.55, z: 5.4, lampY: 2.8, lampZ: 0.6 },
+    t18: { y: 3.2, z: 4.75, lampY: 1.85, lampZ: 0.35 },
+  };
+  const { cab } = emuCab;
   scene.add(cab);
   const hangers = new People(scene, 230);
   const headBeam = new THREE.SpotLight(0xfff2cc, 0, 260, 0.32, 0.5, 1.2);
@@ -1011,11 +1401,21 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
     { o: buildTrain("CSMT", true), x: FAST_X[0], dir: 1, q: 0, u: 26, on: false, wait: 25 },
     { o: buildTrain("KASARA", true), x: FAST_X[1], dir: -1, q: 0, u: 24, on: false, wait: 40 },
   ];
+  // Long-distance routes: an express and a freight on the other line.
+  others.push(
+    { o: buildRake(PRESETS[0].rake, "PUNE - CSMT"), x: DOWN_X, dir: -1, q: 0, u: 26, on: false, wait: 12 },
+    { o: buildFreight(28), x: DOWN_X, dir: -1, q: 0, u: 16, on: false, wait: 45 },
+  );
+  const otherLen = [CARS * CAR_LEN, CARS * CAR_LEN, CARS * CAR_LEN, 20.6 + 18 * 24, 17.1 + 28 * 10.7];
   for (const t of others) {
     if (t.dir < 0) t.o.rotation.y = Math.PI;
     t.o.visible = false;
     scene.add(t.o);
   }
+  // Night and tunnel lights on the front of your engine.
+  const engineGlow = [glow(0xfff2c0, 2.2), glow(0xfff2c0, 2.2)];
+  for (const s of engineGlow) scene.add(s);
+  let tunnelDim = 0;
 
   let dutyKey = "";
   let boardPts: { pos: number; lim: number }[] = [];
@@ -1025,10 +1425,15 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
   /** Line position of the trackside camera. */
   let trackCam: number | null = null;
 
-  const setSky = (eve: boolean) => {
-    if (evening === eve) return;
+  let skyHills = false;
+  const base = { hemi: 1, sun: 2.6, env: 0.45 };
+  let skyFlat = false;
+  const setSky = (eve: boolean, hillsKind = false, flat = false) => {
+    if (evening === eve && skyHills === hillsKind && skyFlat === flat) return;
     evening = eve;
-    const tex = skylineTex(eve).clone();
+    skyHills = hillsKind;
+    skyFlat = flat;
+    const tex = skylineTex(eve, hillsKind, flat).clone();
     tex.wrapS = THREE.RepeatWrapping;
     tex.repeat.set(2, 1);
     tex.needsUpdate = true;
@@ -1037,13 +1442,13 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
     skyMat.needsUpdate = true;
     scene.background = new THREE.Color(eve ? "#141d45" : "#6fa8dc");
     fog.color.set(eve ? "#4a3e55" : "#e6dccb");
-    hemi.intensity = eve ? 0.45 : 1.0;
+    base.hemi = hemi.intensity = eve ? 0.45 : 1.0;
     hemi.color.set(eve ? "#8a8cc0" : "#dfeeff");
     sun.color.set(eve ? "#ff9a5a" : "#fff1d6");
-    sun.intensity = eve ? 0.9 : 2.6;
+    base.sun = sun.intensity = eve ? 0.9 : 2.6;
     renderer.toneMappingExposure = eve ? 1.25 : 1.05;
     headBeam.intensity = eve ? 60 : 0;
-    scene.environmentIntensity = eve ? 0.25 : 0.45;
+    base.env = scene.environmentIntensity = eve ? 0.25 : 0.45;
   };
 
   /** World z of a line position. */
@@ -1051,7 +1456,7 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
   const zOf = (p: number) => origin - p;
 
   const updateCity = (g: LocalGame) => {
-    const key = `${g.up}|${g.duty}`;
+    const key = `${g.routeDef.id}|${g.up}|${g.duty}`;
     if (key === cityKey && Math.abs(g.pos - cityBase) < 40) {
       city.position.z = g.pos - cityBase;
       return;
@@ -1061,25 +1466,36 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
     city.position.z = 0;
     const pos = g.pos;
     const SLOT = 26;
+    const mumbai = g.routeDef.id === "mumbai";
+    const themeAt = (p: number): Theme => rangeAt(g.routeDef.themes, g.kmAt(p), "plains");
+    const right0 = g.routeDef.tracks === 4 ? FAST_X[1] : DOWN_X;
+    const rivers = g.bridgesP;
+    // The cliff stands about 100 m beyond the bridge.
+    const fallsP = g.routeDef.falls === undefined ? null : g.line.posOfKm(g.routeDef.falls) + 100;
+    /** On a river, or under the Dudhsagar cliff: nothing to plant here. */
+    const wet = (p: number) => rivers.some(([a, b]) => p > a - 22 && p < b + 22) || (fallsP !== null && p > fallsP - 380 && p < fallsP + 110);
     buildings.begin();
     tanks.begin();
     for (let k = Math.floor((pos - 300) / SLOT); k <= Math.floor((pos + 1500) / SLOT); k++) {
       const p = k * SLOT;
       const z = zOf(p);
       const km = g.kmAt(p);
-      const creek = km > 33.9 && km < 35.9;
-      const city = km < 16 ? 1.6 : km < 34 ? 1.1 : 0.75;
+      const th = themeAt(p);
+      if (th === "ghat" || th === "plains" || th === "konkan") continue;
+      const creek = mumbai && km > 33.9 && km < 35.9;
+      const city = !mumbai ? (th === "town" ? 0.45 : 1) : km < 16 ? 1.6 : km < 34 ? 1.1 : 0.75;
       for (const side of [-1, 1]) {
         for (let row = 0; row < 3; row++) {
-          if (hash(k * 3 + row, side > 0 ? 17 : 5) < 0.15) continue;
+          if (hash(k * 3 + row, side > 0 ? 17 : 5) < (th === "town" ? 0.5 : 0.15)) continue;
+          if (th === "town" && row === 2) continue;
           if (side < 0 && creek) continue;
-          if (side < 0 && row === 2 && km > 36.5 && km < 44) continue;
+          if (mumbai && side < 0 && row === 2 && km > 36.5 && km < 44) continue;
           const w = 10 + hash(k, row * 2 + side + 40) * 10;
           const d = 9 + hash(k, row * 3 + side + 50) * 10;
           let h = (6 + hash(k, row + side * 7 + 60) * 22) * city;
           // Now and then a tall tower.
           if (hash(k, row + 77 + side) > 0.93) h = 45 + hash(k, 88) * 70;
-          const x = side < 0 ? -(17 + row * 26 + d / 2 + hash(k, 91 + row) * 4) : 30 + row * 26 + d / 2 + hash(k, 93 + row) * 4;
+          const x = side < 0 ? -(17 + row * 26 + d / 2 + hash(k, 91 + row) * 4) : right0 + 6 + row * 26 + d / 2 + hash(k, 93 + row) * 4;
           const zz = z + (hash(k, 95 + row) - 0.5) * 6;
           buildings.add(x, 0, zz, d, h, w, BUILD[Math.floor(hash(k, row * 5 + side + 99) * BUILD.length)]);
           if (h < 40 && hash(k, row + 111) > 0.35) tanks.add(x + (hash(k, 3) - 0.5) * d * 0.5, h, zz + (hash(k, 4) - 0.5) * w * 0.5, 1, 1, 1, hash(k, row + 5) > 0.3 ? "#1d1d1d" : "#2a6fd6");
@@ -1096,12 +1512,22 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
     for (let k = Math.floor((pos - 120) / H); k <= Math.floor((pos + 700) / H); k++) {
       const z = zOf(k * H);
       const km = g.kmAt(k * H);
-      if (km > 20 || km < 1.5) continue;
+      const th = themeAt(k * H);
+      // Mumbai: hutments along the line in the inner city. Elsewhere: small villages now and then.
+      const konkan = th === "konkan";
+      const village = !mumbai && (th === "plains" || th === "town" || konkan) && hash(Math.floor(k / 9), 207) > (konkan ? 0.6 : 0.72);
+      if (mumbai ? km > 20 || km < 1.5 : !village || wet(k * H)) continue;
       for (const side of [-1, 1]) {
         if (hash(k, side + 200) < 0.35) continue;
-        const x = side < 0 ? -12.5 - hash(k, 201) * 3 : FAST_X[1] + 4.5 + hash(k, 202) * 3;
+        const out = mumbai ? 0 : 14 + hash(Math.floor(k / 9), side + 208) * 30;
+        const x = side < 0 ? -12.5 - out - hash(k, 201) * 3 : right0 + 4.5 + out + hash(k, 202) * 3;
         const w = 3 + hash(k, 203 + side) * 3;
         const h = 2.2 + hash(k, 204 + side) * 2.6;
+        if (konkan) {
+          huts.add(x, 0, z, 4.2, h, w + 1, KHOUSE[Math.floor(hash(k, 205 + side) * KHOUSE.length)]);
+          tarps.add(x, h, z, 5.2, 0.5, w + 1.8, KROOF[Math.floor(hash(k, 206 + side) * KROOF.length)]);
+          continue;
+        }
         huts.add(x, 0, z, 3.4, h, w, HUT[Math.floor(hash(k, 205 + side) * HUT.length)]);
         tarps.add(x, h, z, 3.8, 0.12, w + 0.4, TARP[Math.floor(hash(k, 206 + side) * TARP.length)]);
       }
@@ -1109,27 +1535,100 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
     const WG = 12;
     for (let k = Math.floor((pos - 150) / WG); k <= Math.floor((pos + 600) / WG); k++) {
       const km = g.kmAt(k * WG);
-      if (km > 33.9 && km < 35.9) continue;
+      if (mumbai ? km > 33.9 && km < 35.9 : themeAt(k * WG) !== "suburban") continue;
       walls.add(-10.9, 0, zOf(k * WG), 0.3, 1.8, WG - 0.4, hash(k, 300) > 0.85 ? "#e9c46a" : "#cfc6b5");
     }
     huts.end();
     tarps.end();
     walls.end();
 
+    const stationPs = g.route.map((_, i) => g.stationPos(i));
     trees.begin();
     hills.begin();
+    fields.begin();
+    rocks.begin();
+    falls.begin();
+    palmTrunks.begin();
+    palmCrowns.begin();
     const T = 13;
     for (let k = Math.floor((pos - 200) / T); k <= Math.floor((pos + 1200) / T); k++) {
       const z = zOf(k * T);
       const km = g.kmAt(k * T);
-      if (km > 33.9 && km < 35.9) {
+      const th = themeAt(k * T);
+      if (wet(k * T)) continue;
+      if (th === "konkan") {
+        const atStation = stationPs.some((sp) => Math.abs(sp - k * T) < g.platformLen / 2 + 40);
+        // Coconut palms in groves, some close to the line, most standing back.
+        const grove = hash(Math.floor(k / 6), 700) > 0.35;
+        for (let j = 0; j < (grove ? 4 : 1); j++) {
+          const side = hash(k, j + 701) > 0.5 ? 1 : -1;
+          const out = (atStation ? 14 : 0) + hash(k, j + 702) * (j < 2 ? 22 : 60);
+          const x = side < 0 ? -8.5 - out : right0 + 5.5 + out;
+          const h = 7 + hash(k, j + 704) * 8;
+          const zz = z + hash(k, j + 705) * T;
+          const ry = hash(k, j + 706) * 6;
+          palmTrunks.add(x, 0, zz, 1, h, 1, hash(k, j + 707) > 0.5 ? "#7d6c55" : "#6b5d4a", ry);
+          const r = 2.6 + hash(k, j + 708) * 1.2;
+          palmCrowns.add(x, h, zz, r, 1.3, r, PALM[Math.floor(hash(k, j + 709) * PALM.length)], ry);
+        }
+        // Paddy fields in the valleys.
+        if (hash(k, 710) > 0.62) {
+          const side = hash(k, 711) > 0.5 ? 1 : -1;
+          const w = 24 + hash(k, 712) * 36;
+          const d = 26 + hash(k, 713) * 30;
+          const x = side < 0 ? -16 - w / 2 - hash(k, 714) * 40 : right0 + 12 + w / 2 + hash(k, 715) * 40;
+          fields.add(x, -0.06, z, w, 0.12, d, PADDY[Math.floor(hash(k, 716) * PADDY.length)]);
+        }
+        // Red laterite cuttings either side of the line.
+        if (hash(k, 720) > 0.55 && !atStation) {
+          const r = 2 + hash(k, 721) * 3.5;
+          const side = hash(k, 722) > 0.5 ? 1 : -1;
+          const x = side < 0 ? -6.2 - r : right0 + 4.6 + r;
+          rocks.add(x, r * 0.4, z, r, r * (1 + hash(k, 723)), r * 1.8, LATERITE[Math.floor(hash(k, 724) * LATERITE.length)], hash(k, 725) * 3);
+        }
+        // Mango and cashew trees between the palms.
+        if (hash(k, 730) > 0.55) {
+          const side = hash(k, 731) > 0.5 ? 1 : -1;
+          const x = side < 0 ? -12 - hash(k, 732) * 40 : right0 + 8 + hash(k, 733) * 40;
+          const r = 2.2 + hash(k, 734) * 2.4;
+          trees.add(x, r + 1, z + hash(k, 735) * T, r, r, r, ["#2f5d34", "#3c6e3a", "#2a5230"][Math.floor(hash(k, 736) * 3)]);
+        }
+        continue;
+      }
+      if (th === "ghat") {
+        // Thick forest on the slopes, rock cuttings beside the line, now and then a waterfall.
+        for (let j = 0; j < 4; j++) {
+          const side = j % 2 ? 1 : -1;
+          const x = side < 0 ? -7 - j * 7 - hash(k, j + 600) * 10 : right0 + 5 + j * 7 + hash(k, j + 601) * 12;
+          const r = 2 + hash(k, j + 602) * 2.6;
+          trees.add(x, r + 0.8 + (side < 0 ? j * 2.2 : 0), z + hash(k, j + 603) * 9, r, r * 1.2, r, ["#2f5d34", "#3c6e3a", "#2a5230", "#4a7a3a"][Math.floor(hash(k, j + 604) * 4)]);
+        }
+        // Rock cuttings on the hill side of the line, clear of the train and of the stations.
+        const atStation = stationPs.some((sp) => Math.abs(sp - k * T) < g.platformLen / 2 + 40);
+        if (hash(k, 610) > 0.35 && !atStation) {
+          const r = 2.5 + hash(k, 611) * 4;
+          rocks.add(-6.2 - r, r * 0.5, z, r, r * (1.2 + hash(k, 612)), r * 1.6, ROCK[Math.floor(hash(k, 613) * ROCK.length)], hash(k, 614) * 3);
+        }
+        if (hash(k, 620) > 0.965) falls.add(-34 - hash(k, 621) * 20, 0, z, 2.2, 26 + hash(k, 622) * 22, 0.4, "#e9f2f7");
+        continue;
+      }
+      if (th === "plains" && hash(k, 630) > 0.55) {
+        // Fields: flat patches either side, crops in season colours.
+        const side = hash(k, 631) > 0.5 ? 1 : -1;
+        const w = 28 + hash(k, 632) * 40;
+        const d = 30 + hash(k, 633) * 40;
+        const x = side < 0 ? -14 - w / 2 - hash(k, 634) * 40 : right0 + 10 + w / 2 + hash(k, 635) * 40;
+        fields.add(x, -0.06, z, w, 0.12, d, FIELD[Math.floor(hash(k, 636) * FIELD.length)]);
+      }
+      if (mumbai && km > 33.9 && km < 35.9) {
         // Mangroves along the creek.
         for (let j = 0; j < 3; j++) trees.add(-7 - j * 6 - hash(k, j) * 5, 0.6, z + hash(k, j + 9) * 6, 2.4 + hash(k, j + 1) * 1.6, 1.4, 2.4, hash(k, j + 3) > 0.5 ? "#2f5d34" : "#3c6e3a");
         continue;
       }
-      if (hash(k, 400) > 0.45) continue;
+      if (hash(k, 400) > (th === "plains" ? 0.6 : 0.45)) continue;
       const side = hash(k, 401) > 0.5 ? 1 : -1;
-      const x = side < 0 ? -11.5 - hash(k, 402) * 5 : FAST_X[1] + 3 + hash(k, 403) * 2;
+      const far = th === "plains" ? hash(k, 406) * 50 : 0;
+      const x = side < 0 ? -11.5 - far - hash(k, 402) * 5 : right0 + 3 + far + hash(k, 403) * 2;
       const r = 1.8 + hash(k, 404) * 2.2;
       trees.add(x, r + 1.6, z, r, r * 1.1, r, ["#3c6e3a", "#4f7d3a", "#2f5d34", "#5b8a3c"][Math.floor(hash(k, 405) * 4)]);
     }
@@ -1139,19 +1638,47 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
     const HILL_CLEAR = 140;
     for (let k = Math.floor((pos - 400) / 160); k <= Math.floor((pos + 1800) / 160); k++) {
       const km = g.kmAt(k * 160);
-      if (km < 36.5 || km > 44) continue;
+      if (themeAt(k * 160) === "konkan") {
+        // The rolling Konkan hills, green over red earth, standing back from the line.
+        for (const side of [-1, 1]) {
+          if (hash(k, 540 + side) > 0.75) continue;
+          const rx = 50 + hash(k, 541 + side) * 50;
+          const h = 25 + hash(k, 543 + side) * 50;
+          const cx = side < 0 ? -(rx + 70 + hash(k, 545) * 60) : right0 + rx + 80 + hash(k, 546) * 60;
+          hills.add(cx, -2, zOf(k * 160) + hash(k, 547) * 60, rx, h, rx * 1.1, hash(k, 548 + side) > 0.5 ? "#4e7a3c" : "#5d8a45");
+        }
+        continue;
+      }
+      if (themeAt(k * 160) === "ghat") {
+        // The Sahyadri: steep hills rising beside the line, the valley falling away on the other side.
+        for (const side of [-1, 1]) {
+          // Leave the view of the falls open.
+          if (side < 0 && wet(k * 160)) continue;
+          const rx = (side < 0 ? 45 : 70) + hash(k, 520 + side) * 40;
+          const h = (side < 0 ? 90 : 55) + hash(k, 522 + side) * 70;
+          const cx = side < 0 ? -(rx + 34 + hash(k, 524) * 30) : right0 + rx + 60 + hash(k, 525) * 60;
+          hills.add(cx, -2, zOf(k * 160) + hash(k, 526) * 60, rx, h, rx * 1.2, hash(k, 527 + side) > 0.5 ? "#4f6b3a" : "#5e7a44");
+        }
+        continue;
+      }
+      if (!mumbai || km < 36.5 || km > 44) continue;
       const rx = 60 + hash(k, 502) * 50;
       const rz = 70 + hash(k, 504) * 50;
       const cx = -(HILL_CLEAR + rx + hash(k, 501) * 80);
       hills.add(cx, -2, zOf(k * 160), rx, 40 + hash(k, 500) * 60, rz, hash(k, 503) > 0.5 ? "#5f7a45" : "#6e7f4e");
     }
     trees.end();
+    palmTrunks.end();
+    palmCrowns.end();
     hills.end();
+    fields.end();
+    rocks.end();
+    falls.end();
 
-    const posOfKm = (km: number) => Math.abs(g.route[0].km - km) * 1000 * SCALE;
+    const posOfKm = (km: number) => g.line.posOfKm(km);
     const za = zOf(posOfKm(35.9));
     const zb = zOf(posOfKm(33.9));
-    water.visible = Math.min(za, zb) < 1500 && Math.max(za, zb) > -1500;
+    water.visible = mumbai && Math.min(za, zb) < 1500 && Math.max(za, zb) > -1500;
     water.scale.y = Math.abs(zb - za);
     water.position.z = (za + zb) / 2;
   };
@@ -1167,11 +1694,11 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
       const h = hi !== undefined ? g.halts[hi] : null;
       const left = h ? h.left : hash(i, 13) > 0.5;
       const terminus = i === route.length - 1;
-      const key = `${st.en}|${left}|${terminus}`;
+      const key = `${st.en}|${left}|${terminus}|${g.platformLen}|${g.emu}`;
       near.add(key);
       let sv = stations.get(key);
       if (!sv) {
-        sv = buildStation(st, left, terminus);
+        sv = buildStation(st, left, terminus, g.platformLen, g.emu);
         stations.set(key, sv);
         world.add(sv.group);
       }
@@ -1227,12 +1754,14 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
       }
     }
     for (; bi < speedBoards.length; bi++) speedBoards[bi].g.visible = false;
-    // Km posts every real kilometre.
-    const step = 1000 * SCALE;
+    // Km posts at every real kilometre (closer together where the route is shortened more).
     let ki = 0;
-    for (let p = Math.ceil((g.pos - 60) / step) * step; p < g.pos + 1100 && ki < kmPosts.length; p += step) {
+    const dir = g.line.dir;
+    for (let km = Math.ceil(g.kmAt(g.pos - 60) * dir) * dir; ki < kmPosts.length; km += dir) {
+      const p = g.line.posOfKm(km);
+      if (p > g.pos + 1100) break;
+      if (p < g.pos - 60) continue;
       const kp = kmPosts[ki++];
-      const km = Math.round(g.kmAt(p));
       kp.g.visible = true;
       kp.g.position.set(-3.8, 0, zOf(p));
       if (kp.km !== km) {
@@ -1253,13 +1782,69 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
       sv.group.position.set(-2.6, 0, zOf(s.pos));
       showAspect(sv, g.aspect(i));
     });
-    const base = Math.floor((g.pos - 300) / MAST_GAP);
-    masts.forEach((m, i) => m.position.set(0, 0, zOf((base + i) * MAST_GAP)));
+    const mbase = Math.floor((g.pos - 300) / MAST_GAP);
+    const four = g.routeDef.tracks === 4;
+    for (const o of fastLines) o.visible = four;
+    for (const [list, on] of [
+      [masts4, four],
+      [masts2, !four],
+    ] as const) {
+      list.forEach((m, i) => {
+        const p = (mbase + i) * MAST_GAP;
+        m.visible = on && !g.inTunnel(p);
+        m.position.set(0, 0, zOf(p));
+      });
+    }
+    // Tunnels near the train.
+    const near = g.tunnelsP.filter(([p0, p1]) => zOf(p1) < 400 && zOf(p0) > -1600);
+    tunnels.forEach((tn, i) => {
+      const r = near[i];
+      tn.t.visible = !!r;
+      if (!r) return;
+      const [p0, p1] = r;
+      const len = p1 - p0;
+      tn.t.position.set(0, 0, zOf((p0 + p1) / 2));
+      tn.lining.scale.z = len;
+      tn.portals[0].position.z = len / 2;
+      tn.portals[1].position.z = -len / 2;
+      tn.hill.scale.set(len * 0.55 + 26, 16 + len * 0.12, len * 0.5 + 10);
+    });
+    // River bridges near the train: spans of about 30 m from bank to bank.
+    const rv = g.bridgesP.filter(([p0, p1]) => zOf(p1) < 500 && zOf(p0) > -1700);
+    bridges.forEach((br, i) => {
+      const r = rv[i];
+      br.b.visible = !!r;
+      if (!r) return;
+      const [p0, p1] = r;
+      const len = p1 - p0;
+      const n = Math.max(1, Math.min(br.spans.length, Math.round(len / SPAN)));
+      const each = len / n;
+      br.b.position.set(0, 0, zOf(p0));
+      br.spans.forEach((sp, j) => {
+        sp.visible = j < n;
+        sp.position.z = -j * each;
+        sp.scale.z = each / SPAN;
+      });
+      br.end.position.z = -len;
+      br.river.position.z = -len / 2;
+      br.river.scale.y = len + 30;
+    });
+    const fz = g.routeDef.falls === undefined ? null : zOf(g.line.posOfKm(g.routeDef.falls));
+    bigFalls.visible = fz !== null && fz < 900 && fz > -2600;
+    if (fz !== null) bigFalls.position.z = fz;
   };
 
   const updateOthers = (g: LocalGame, dt: number) => {
     const moving = g.phase === "run" || g.phase === "dwell";
-    for (const t of others) {
+    others.forEach((t, i) => {
+      // Mumbai: the three EMUs. Long routes: the express and the freight, one at a time on the single other line.
+      const mine = g.emu ? i < 3 : i >= 3;
+      if (!mine) {
+        t.on = false;
+        t.o.visible = false;
+        return;
+      }
+      if (!g.emu && !t.on && others.some((o, j) => j >= 3 && j !== i && o.on)) return;
       if (!t.on) {
         t.wait -= dt;
         if (t.wait <= 0 && moving) {
@@ -1272,21 +1857,21 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
       if (t.on) {
         t.q += t.dir * t.u * dt;
         const rel = t.q - g.pos;
-        if (rel < -500 || rel > 1600) {
+        if (rel < -500 - otherLen[i] || rel > 1600) {
           t.on = false;
           t.wait = 20 + Math.random() * 40;
         }
       }
-      t.o.visible = t.on;
+      t.o.visible = t.on && !g.inTunnel(t.q);
       t.o.position.set(t.x, 0, zOf(t.q));
-    }
+    });
   };
 
   let hangT = 0;
   const updateHangers = (g: LocalGame, clock: number) => {
     if (clock - hangT < 0.15) return;
     hangT = clock;
-    const load = g.passengers;
+    const load = g.emu ? g.passengers : 0;
     const perDoor = load > 2600 ? 3 : load > 1500 ? 2 : load > 700 ? 1 : 0;
     const list: Person[] = [];
     for (let c = 0; c < CARS && perDoor > 0; c++) {
@@ -1318,19 +1903,41 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
       return { x: ((v.x + 1) / 2) * view.w, y: ((1 - v.y) / 2) * view.h, visible: v.z < 1 };
     },
     render(g, clock, dt) {
+      // Screenshot scripts (#showroom in the address) reach the game to set up a shot.
+      if (showroom) (window as unknown as { localGame?: unknown }).localGame = g;
       const portrait = view.w < view.h;
       origin = g.pos;
-      setSky(g.start >= 17 * 3600);
+      const theme = rangeAt(g.routeDef.themes, g.kmAt(g.pos), "plains");
+      setSky(g.start >= 17 * 3600, theme !== "suburban", theme === "plains" || (theme === "town" && g.routeDef.id === "agra"));
 
       const dest = g.route[g.route.length - 1].en.toUpperCase();
-      const tk = `${dest}|${g.fast}`;
+      const tk = `${dest}|${g.fast}|${JSON.stringify(g.rake)}`;
       if (tk !== trainKey) {
         trainKey = tk;
         scene.remove(train);
         disposeTree(train);
-        train = buildTrain(dest, g.fast);
+        train = g.emu ? buildTrain(dest, g.fast) : buildRake(g.rake, `${g.route[0].en.toUpperCase()} - ${dest}`);
         scene.add(train);
       }
+      // The driver's seat: in the EMU's cab, the electric's cab behind its nose, or the diesel's cab behind the short hood.
+      const eye = g.emu ? { y: BODY_Y0 + 1.9, z: 2.1 } : EYE[cabOf(g)];
+      const cabSet = g.emu ? emuCab : locoCabs[cabOf(g)];
+      // Ground colour by the country you are in.
+      (ground.material as THREE.MeshStandardMaterial).color.set(theme === "ghat" ? "#b9d7a6" : theme === "plains" ? "#e4e8c6" : theme === "konkan" ? "#f4c4a0" : "#ffffff");
+      if (bigFalls.visible) fallsTex.offset.y = (fallsTex.offset.y + dt * 0.55) % 1;
+      // Tunnels: dark inside, the headlight on.
+      const inside = g.inTunnel(g.pos - 2);
+      tunnelDim += ((inside ? 1 : 0) - tunnelDim) * Math.min(1, dt * 5);
+      hemi.intensity = base.hemi * (1 - 0.88 * tunnelDim);
+      sun.intensity = base.sun * (1 - 0.95 * tunnelDim);
+      scene.environmentIntensity = base.env * (1 - 0.85 * tunnelDim);
+      headBeam.intensity = (evening ? 60 : 0) + tunnelDim * 90;
+      const lampY = g.emu ? BODY_Y0 + BODY_H * (1 - 293 / 464) : EYE[cabOf(g)].lampY;
+      const lampZ = g.emu ? 0.05 : EYE[cabOf(g)].lampZ;
+      engineGlow.forEach((s, i) => {
+        s.visible = !g.emu && (!!evening || tunnelDim > 0.2);
+        s.position.set((i ? 1 : -1) * (cabOf(g) === "t18" ? 0.72 : 0.26), lampY, lampZ);
+      });
       ballastTex.offset.y = (g.pos / SLEEPER_TILE) % 1;
       groundTex.offset.y = ((g.pos * GROUND_REP) / GROUND) % 1;
 
@@ -1340,16 +1947,17 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
       updateOthers(g, dt);
       updateHangers(g, clock);
 
-      power.rotation.x = -Math.max(0, g.notch) * 0.18;
-      brake.rotation.y = Math.min(0, g.notch) * 0.22;
+      cabSet.power.rotation.x = -Math.max(0, g.notch) * 0.18;
+      cabSet.brake.rotation.y = Math.min(0, g.notch) * 0.22;
       sun.position.set(-40, 70, -30);
       sun.target.position.set(0, 0, -30);
 
       // Camera: cab, chase or side view; an orbit for the menu, the end of a duty and the hub preview.
-      const mode = g.phase === "select" || g.phase === "done" || g.ghost ? "orbit" : g.view;
+      const mode = g.phase === "done" || g.ghost ? "orbit" : g.view;
       const snap = mode !== lastMode;
       lastMode = mode;
-      cab.visible = mode === "cab";
+      cab.visible = mode === "cab" && g.emu;
+      for (const k of ["wap7", "wdm3a", "t18"] as const) locoCabs[k].cab.visible = mode === "cab" && !g.emu && cabOf(g) === k;
       const shake = Math.min(1, g.kmh / 100);
       const want = new THREE.Vector3();
       const look = new THREE.Vector3();
@@ -1358,9 +1966,9 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
       if (mode === "cab") {
         const sway = Math.sin(clock * 9.3) * 0.012 * shake + Math.sin(clock * 2.1) * 0.02 * shake;
         const bob = Math.abs(Math.sin(clock * 11)) * 0.012 * shake;
-        want.set(-0.7 + sway, BODY_Y0 + 1.9 + bob, 2.1);
+        want.set(-0.7 + sway, eye.y + bob, eye.z);
         const yaw = g.camYaw;
-        const pitch = -0.04 + g.camPitch;
+        const pitch = (g.emu ? -0.04 : -0.1) + g.camPitch;
         look.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(20).add(want);
         // Zoom in the cab narrows the lens (binoculars for distant signals).
         fov = (portrait ? 82 : 68) / z;
@@ -1392,7 +2000,7 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
         fov = portrait ? 72 : 55;
       } else if (mode === "track") {
         // A camera on a post by the line: the train runs past it, then it jumps ahead again.
-        if (trackCam === null || trackCam < g.pos - CARS * CAR_LEN - 30 || trackCam > g.pos + 700) trackCam = g.pos + 260 + g.v * 6;
+        if (trackCam === null || trackCam < g.pos - g.trainLen - 30 || trackCam > g.pos + 700) trackCam = g.pos + 260 + g.v * 6;
         want.set(-7 + Math.sin(g.camYaw) * 4, 2.2 + g.camPitch * 8, zOf(trackCam));
         look.set(0, 2.2, Math.min(zOf(trackCam) + 30, Math.max(zOf(trackCam) - 40, 20)));
         fov = (portrait ? 70 : 50) / z;
@@ -1404,6 +2012,9 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
         fov = portrait ? 70 : 55;
       }
       camera.fov = Math.max(14, Math.min(100, fov));
+      // From the driver's seat the electric's nose is hidden: the cab interior frames the windscreen.
+      const nose = train.getObjectByName("nose");
+      if (nose) nose.visible = mode !== "cab";
       if (mode !== "track") trackCam = null;
       const k = snap || mode === "cab" || mode === "track" ? 1 : Math.min(1, dt * 4);
       camPos.lerp(want, k);
@@ -1411,6 +2022,15 @@ export async function createLocalScene(canvas: HTMLCanvasElement): Promise<Scene
       camera.updateProjectionMatrix();
       camera.position.copy(camPos);
       camera.lookAt(camLook);
+      // An outside camera inside a tunnel's hill sees a cutaway: that hill and the lining are hidden.
+      for (const tn of tunnels) {
+        if (!tn.t.visible) continue;
+        const half = tn.lining.scale.z / 2 + 40;
+        const inHill = mode !== "cab" && Math.abs(camPos.z - tn.t.position.z) < half && camPos.x > -60 && camPos.x < DOWN_X + 60;
+        tn.hill.visible = !inHill;
+        tn.lining.visible = !inHill;
+        for (const p of tn.portals) p.visible = !inHill;
+      }
       // Keep the skyline's horizon level with the eye.
       sky.position.set(camPos.x, SKY_H / 2 - SKY_H / 4 + camPos.y * 0.5, camPos.z);
       renderer.render(scene, camera);

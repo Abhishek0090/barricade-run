@@ -20,6 +20,7 @@ export type Sound =
   | "clank"
   | "horn"
   | "bell"
+  | "chime"
   | "whistle"
   | "level"
   | "hit"
@@ -43,6 +44,11 @@ export interface ArcadeEvents {
   onCrash?: (reason: string) => void;
   /** Announcements, read out with the device's speech voices. */
   onSpeak?: (lines: Speech[]) => void;
+  /**
+   * A natural break the player chose to move on from (a duty or a day is over): on games platforms the shell
+   * may show an ad here, with the game paused.
+   */
+  onBreak?: () => void;
 }
 
 /** One thing to buy in a game's in-run shop. */

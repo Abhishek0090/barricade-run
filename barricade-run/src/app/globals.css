@@ -675,54 +675,6 @@ kbd {
   }
 }
 
-/* ---- news ticker ---------------------------------------------------------- */
-
-.ticker {
-  display: flex;
-  align-items: stretch;
-  height: 34px;
-  background: rgba(10, 6, 20, 0.85);
-  border-bottom: 2px solid #c1121f;
-  font-size: 14px;
-  font-weight: 700;
-  overflow: hidden;
-}
-
-.ticker-tag {
-  display: grid;
-  place-items: center;
-  padding: 0 12px;
-  background: #c1121f;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  flex-shrink: 0;
-}
-
-/* The headlines stand still; a finger or trackpad can scroll them sideways. */
-.ticker-window {
-  flex: 1;
-  overflow-x: auto;
-  scrollbar-width: none;
-  touch-action: pan-x;
-  display: flex;
-  align-items: center;
-}
-
-.ticker-track {
-  display: flex;
-  white-space: nowrap;
-}
-
-.ticker-item {
-  padding: 0 24px;
-}
-
-.ticker-item::after {
-  content: "•";
-  margin-left: 24px;
-  color: var(--accent);
-}
-
 /* ---- hub ------------------------------------------------------------------- */
 
 .hub {
@@ -732,103 +684,239 @@ kbd {
   overscroll-behavior: contain;
   padding-top: var(--safe-top);
   background:
-    radial-gradient(900px 500px at 15% -10%, rgba(255, 45, 85, 0.28), transparent 60%),
-    radial-gradient(800px 500px at 90% 0%, rgba(45, 125, 255, 0.28), transparent 60%),
-    radial-gradient(900px 600px at 50% 110%, rgba(255, 204, 0, 0.14), transparent 60%),
-    linear-gradient(180deg, #1a1033, #0d0820 70%);
+    radial-gradient(1100px 620px at 12% -12%, rgba(255, 45, 85, 0.22), transparent 62%),
+    radial-gradient(1000px 600px at 92% -6%, rgba(45, 125, 255, 0.24), transparent 62%),
+    radial-gradient(900px 700px at 50% 115%, rgba(255, 204, 0, 0.1), transparent 60%),
+    linear-gradient(180deg, #170e2e, #0b0719 72%);
 }
 
-.hub .ticker {
+/* Top bar: the arcade's name, sound and install. */
+.hub-nav {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  /* Full width; the contents line up with the 1180 px column below. */
+  padding: 14px max(calc(var(--safe-right) + 20px), calc((100% - 1140px) / 2)) 14px max(calc(var(--safe-left) + 20px), calc((100% - 1140px) / 2));
+  background: linear-gradient(180deg, rgba(14, 8, 30, 0.95) 60%, rgba(14, 8, 30, 0));
+}
+
+.hub-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 900;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+
+.hub-logo {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--danger), var(--accent));
+  color: #160d2c;
+  font-style: italic;
+  font-size: 18px;
+}
+
+.hub-nav-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.nav-btn {
+  min-width: 40px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.06);
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.nav-btn:hover,
+.nav-btn:focus-visible {
+  border-color: rgba(255, 255, 255, 0.4);
 }
 
 .hub-header {
-  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  padding: clamp(28px, 7vh, 64px) 16px 8px;
+  gap: 14px;
+  padding: clamp(18px, 5vh, 48px) 20px clamp(20px, 4vh, 36px);
   text-align: center;
 }
 
 .hub-title {
   margin: 0;
-  font-size: clamp(44px, 11vw, 104px);
+  font-size: clamp(42px, 9vw, 96px);
   font-weight: 900;
   font-style: italic;
-  line-height: 0.92;
+  line-height: 0.95;
   letter-spacing: -0.03em;
-  text-shadow: 4px 4px 0 var(--danger), 9px 9px 0 rgba(45, 125, 255, 0.85);
+  text-shadow: 3px 3px 0 var(--danger), 7px 7px 0 rgba(45, 125, 255, 0.8);
 }
 
 .hub-title span {
-  display: block;
   color: var(--accent);
 }
 
 .hub-sub {
-  margin: 4px 0 0;
-  max-width: 52ch;
+  margin: 0;
+  max-width: 56ch;
   color: var(--muted);
-  font-size: clamp(15px, 2.2vw, 18px);
-  line-height: 1.45;
+  font-size: clamp(15px, 2vw, 18px);
+  line-height: 1.5;
 }
 
-.author-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 2px 0 0;
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.05);
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-}
-
-.author-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, #ff9933 33%, #fff 33% 66%, #138808 66%);
-}
-
-.game-grid {
-  position: relative;
-  width: min(1240px, 100%);
-  margin: 0 auto;
-  padding: 24px 16px;
+.hub-facts {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 22px;
+  gap: 8px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
 }
 
-.game-grid > * {
-  flex: 0 1 360px;
-  min-width: 260px;
+.hub-facts li {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12.5px;
+  font-weight: 800;
+  color: rgba(255, 248, 238, 0.85);
+}
+
+.hub-section {
+  width: min(1180px, 100%);
+  margin: 0 auto;
+  padding: 0 calc(var(--safe-right) + 20px) 28px calc(var(--safe-left) + 20px);
+}
+
+.section-title {
+  margin: 4px 0 14px;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(255, 248, 238, 0.7);
+}
+
+/* Featured game: a wide card, picture on the left. */
+.feature-card {
+  --game: var(--accent);
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  border-radius: 28px;
+  overflow: hidden;
+  text-decoration: none;
+  background:
+    radial-gradient(600px 300px at 100% 0%, color-mix(in srgb, var(--game) 22%, transparent), transparent 70%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
+  border: 1px solid var(--line);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.feature-media {
+  position: relative;
+  min-height: 260px;
+  background: #1a1033;
+}
+
+.feature-media img {
+  position: absolute;
+  inset: 0;
+}
+
+.feature-media::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 60%, rgba(13, 8, 32, 0.55));
+}
+
+.feature-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: clamp(20px, 3vw, 36px);
+}
+
+.feature-tag {
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--game) 20%, transparent);
+  border: 1px solid color-mix(in srgb, var(--game) 60%, transparent);
+  color: var(--game);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.feature-title {
+  margin: 0;
+  font-size: clamp(30px, 4vw, 44px);
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.feature-title span {
+  color: var(--game);
+}
+
+.feature-text {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15.5px;
+  line-height: 1.55;
+}
+
+.game-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
 }
 
 .game-card {
   --game: var(--accent);
   display: flex;
   flex-direction: column;
-  border-radius: 26px;
+  border-radius: 24px;
   overflow: hidden;
   text-decoration: none;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
   border: 1px solid var(--line);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 
+/* Hover and focus: the card's colour on the border and a soft glow. No movement (it made the hub lag). */
 .game-card:hover,
-.game-card:focus-visible {
+.game-card:focus-visible,
+.feature-card:hover,
+.feature-card:focus-visible {
   border-color: var(--game);
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.45),
+    0 0 0 1px var(--game),
+    0 0 28px color-mix(in srgb, var(--game) 30%, transparent);
+  outline: none;
 }
 
 .card-media {
@@ -841,25 +929,20 @@ kbd {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, transparent 55%, rgba(13, 8, 32, 0.9));
-}
-
-.card-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
+  background: linear-gradient(180deg, transparent 58%, rgba(13, 8, 32, 0.85));
 }
 
 .card-num {
   position: absolute;
-  left: 14px;
-  bottom: 8px;
+  right: 14px;
+  bottom: 6px;
   z-index: 1;
-  font-size: 40px;
+  font-size: 34px;
   font-weight: 900;
   font-style: italic;
   color: transparent;
   -webkit-text-stroke: 1.5px var(--game);
+  opacity: 0.9;
 }
 
 .card-genre {
@@ -869,9 +952,10 @@ kbd {
   z-index: 1;
   padding: 4px 10px;
   border-radius: 999px;
-  background: var(--game);
-  color: #160d2c;
-  font-size: 11px;
+  background: rgba(10, 6, 22, 0.72);
+  border: 1px solid color-mix(in srgb, var(--game) 70%, transparent);
+  color: var(--game);
+  font-size: 10.5px;
   font-weight: 900;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -887,7 +971,7 @@ kbd {
 
 .card-title {
   margin: 0;
-  font-size: 26px;
+  font-size: 23px;
   font-weight: 900;
   font-style: italic;
   letter-spacing: -0.01em;
@@ -900,8 +984,8 @@ kbd {
 .card-blurb {
   margin: 0;
   color: var(--muted);
-  font-size: 15px;
-  line-height: 1.4;
+  font-size: 14.5px;
+  line-height: 1.45;
   flex: 1;
 }
 
@@ -909,37 +993,102 @@ kbd {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 10px;
   margin-top: 6px;
 }
 
 .card-best {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 800;
-  color: rgba(211, 198, 230, 0.8);
+  color: rgba(211, 198, 230, 0.75);
 }
 
 .card-play {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 10px 18px;
+  padding: 9px 16px;
   border-radius: 999px;
   background: var(--game);
   color: #160d2c;
+  font-size: 13px;
   font-weight: 900;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   box-shadow: 0 4px 0 color-mix(in srgb, var(--game) 55%, black);
+  white-space: nowrap;
+}
+
+.card-play.big {
+  padding: 12px 22px;
+  font-size: 15px;
+}
+
+.card-still {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .hub-footer {
-  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  padding: 8px 16px calc(var(--safe-bottom) + 32px);
+  gap: 6px;
+  padding: 12px 20px calc(var(--safe-bottom) + 32px);
   text-align: center;
+}
+
+.hub-fine {
+  margin: 0;
+  font-size: 12px;
+  color: rgba(211, 198, 230, 0.6);
+}
+
+@media (max-width: 980px) {
+  .game-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .feature-card {
+    grid-template-columns: 1fr;
+  }
+
+  .feature-media {
+    min-height: 0;
+    aspect-ratio: 16 / 10;
+  }
+
+  .feature-media::after {
+    background: linear-gradient(180deg, transparent 60%, rgba(13, 8, 32, 0.7));
+  }
+}
+
+@media (max-width: 600px) {
+  .game-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .hub-section {
+    padding-left: calc(var(--safe-left) + 14px);
+    padding-right: calc(var(--safe-right) + 14px);
+  }
+
+  .hub-nav {
+    padding-left: calc(var(--safe-left) + 14px);
+    padding-right: calc(var(--safe-right) + 14px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-card,
+  .feature-card {
+    transition: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1062,11 +1211,6 @@ kbd {
   .key-hint {
     display: none;
   }
-}
-
-/* Hub previews are still pictures. */
-.card-still {
-  object-fit: cover;
 }
 
 /* Driving sims: steering arrows bottom left, CAM / HORN above the BRAKE and GAS pedals bottom right. */
@@ -1241,7 +1385,7 @@ kbd {
   width: min(960px, 100%);
 }
 
-.panel.wide .help-keys ul {
+.panel.wide .help-keys ul.two-col {
   grid-template-columns: 1fr 1fr;
 }
 
@@ -1819,3 +1963,408 @@ kbd {
     padding-top: calc(var(--safe-top) + 58px);
   }
 }
+
+/* ---- 404 and error pages ---------------------------------------------------------------------- */
+
+.status-page {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.status-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 460px;
+  text-align: center;
+}
+
+.status-title {
+  margin: 0;
+  font-size: clamp(34px, 7vw, 56px);
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: -0.02em;
+}
+
+.status-box .card-play {
+  border: none;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.status-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.status-link {
+  display: inline-grid;
+  place-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* Shown under a platform's ad while it loads and plays; the game is frozen behind it. */
+.ad-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: rgba(8, 6, 18, 0.82);
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* ---- Rail Yatra yard (title screen) ------------------------------------------------------------- */
+
+.yd-routes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.yd-route {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 150px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  background-size: cover;
+  background-position: center;
+}
+
+/* Each route card carries its own colours until pictures are added. */
+.yd-route.mumbai {
+  background-image: linear-gradient(180deg, rgba(8, 6, 18, 0.2), rgba(8, 6, 18, 0.9)), linear-gradient(135deg, #c2368f, #2ec4b6);
+}
+
+.yd-route.ghat {
+  background-image: linear-gradient(180deg, rgba(8, 6, 18, 0.2), rgba(8, 6, 18, 0.9)), linear-gradient(135deg, #3c6e3a, #7f9a8a);
+}
+
+.yd-route.agra {
+  background-image: linear-gradient(180deg, rgba(8, 6, 18, 0.2), rgba(8, 6, 18, 0.9)), linear-gradient(135deg, #c9b45a, #a3202b);
+}
+
+.yd-route.konkan {
+  background-image: linear-gradient(180deg, rgba(8, 6, 18, 0.2), rgba(8, 6, 18, 0.9)), linear-gradient(135deg, #2e8b57, #b0603a);
+}
+
+.yd-route.dudhsagar {
+  background-image: linear-gradient(180deg, rgba(8, 6, 18, 0.2), rgba(8, 6, 18, 0.9)), linear-gradient(135deg, #dfeef2, #3d6d78 45%, #2f5d34);
+}
+
+.yd-route.nashik {
+  background-image: linear-gradient(180deg, rgba(8, 6, 18, 0.2), rgba(8, 6, 18, 0.9)), linear-gradient(135deg, #6b7b4a, #8a6a9a);
+}
+
+/* Real trains on the route: number, name, from and to. */
+.yd-trains {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.yd-train {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 8px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.yd-train b {
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.yd-train small {
+  grid-column: 2;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.yd-train-no {
+  grid-row: span 2;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: #ffd23f;
+  color: #1a1206;
+  font-size: 11px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.yd-train.on {
+  border-color: var(--game);
+  background: color-mix(in srgb, var(--game) 16%, transparent);
+}
+
+.yd-route em {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #bff3ec;
+}
+
+.yd-route b {
+  font-size: 20px;
+  font-weight: 900;
+  font-style: italic;
+}
+
+.yd-route small {
+  font-size: 12px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.yd-route-facts {
+  margin-top: auto;
+  font-size: 11px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.yd-route.on {
+  border-color: var(--game);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--game) 30%, transparent);
+}
+
+.yd-note {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.yd-presets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.yd-preset {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.yd-preset b {
+  font-size: 14px;
+  font-weight: 900;
+}
+
+.yd-preset small {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.yd-preset.on {
+  border-color: var(--game);
+  background: color-mix(in srgb, var(--game) 16%, transparent);
+}
+
+.yd-builder {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.yd-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.yd-label {
+  min-width: 70px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--game);
+}
+
+.yd-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.yd-counts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.yd-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 12.5px;
+}
+
+.yd-count b {
+  display: inline-block;
+  min-width: 30px;
+  color: var(--game);
+}
+
+.yd-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.yd-step button {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.08);
+  font-weight: 900;
+}
+
+.yd-step output {
+  min-width: 18px;
+  text-align: center;
+  font-weight: 900;
+}
+
+/* The train as a strip of vehicles. */
+.yd-strip {
+  display: flex;
+  gap: 3px;
+  overflow-x: auto;
+  padding: 6px 2px 8px;
+  scrollbar-width: thin;
+}
+
+.yd-car {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  min-width: 38px;
+  height: 26px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 900;
+  color: #fff;
+  border-top: 4px solid #c4c9ce;
+}
+
+.yd-car.ac {
+  border-top-color: #e9ecef;
+}
+
+.yd-car.loco {
+  min-width: 62px;
+  border-radius: 10px 4px 4px 4px;
+  border-top-color: #5f646b;
+}
+
+.yd-car.emu {
+  min-width: 30px;
+  background: #f3f3f5;
+  color: #c2368f;
+  border-top: 4px solid #c2368f;
+}
+
+.yd-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
+.yd-facts span {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+@media (max-width: 760px) {
+  .yd-routes {
+    grid-template-columns: 1fr;
+  }
+
+  .yd-route {
+    min-height: 0;
+  }
+
+  .yd-presets {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .yd-counts {
+    grid-template-columns: 1fr;
+  }
+}
+
+.yd-car.t18 {
+  min-width: 34px;
+  background: #f3f5f7;
+  color: #1f2a3a;
+}
+
+.yd-car.t18.nose {
+  min-width: 44px;
+  border-radius: 12px 4px 4px 4px;
+}
+
+.yd-car.t18.nose:last-child {
+  border-radius: 4px 12px 4px 4px;
+}
+
+.yd-car.wagon {
+  min-width: 30px;
+  background: #6b3a26;
+  border-top-color: #5c3020;
+}
+

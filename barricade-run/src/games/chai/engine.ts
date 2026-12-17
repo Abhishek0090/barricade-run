@@ -710,6 +710,7 @@ export class ChaiGame implements ArcadeGame {
       buy: (id) => this.buy(id as Upgrade),
       close: () => {
         this.menu = null;
+        if (!this.ghost) this.events.onBreak?.();
         this.day++;
         this.dayT = 0;
         this.missed = 0;

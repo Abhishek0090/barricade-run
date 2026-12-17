@@ -2,7 +2,7 @@ import { BANNERS, PLACARDS } from "./constants";
 import { pick, rand, weighted } from "./random";
 import { boardLabel, type Ctx, figure, type FigureStyle, project, type Sprite, tricolour, type View } from "./scene";
 
-/** The protest on both sides of the road: marchers with placards, flags and banners, and flying exam papers. */
+/** The crowd on both sides of the road: people with signs, flags and banners, and paper blowing about. */
 
 export type ProtesterKind = "student" | "woman" | "elder" | "flag";
 
@@ -33,7 +33,7 @@ export interface StreetBanner {
   ink: string;
 }
 
-/** A leaked exam sheet blowing across the road (decoration). */
+/** A sheet of paper blowing across the road (decoration). */
 export interface Paper {
   x: number;
   y: number;
@@ -49,7 +49,7 @@ export interface CrowdLayout {
   depth: number;
   /** Height of the sidewalk surface. */
   floor: number;
-  /** Gap between neighbours along the road, in metres. Defaults to a packed march. */
+  /** Gap between neighbours along the road, in metres. Defaults to a packed crowd. */
   spacing?: [number, number];
   /** Cloth banners carried by pairs of marchers. Defaults to true. */
   banners?: boolean;
@@ -255,7 +255,7 @@ export class Crowd {
   }
 }
 
-/** A leaked exam sheet tumbling through the air. */
+/** A sheet of paper tumbling through the air. */
 function drawPaper(ctx: Ctx, v: View, p: Paper, clock: number) {
   const y = p.y + Math.sin(clock * 2 + p.z) * 0.3;
   const pr = project(v, p.x, y, p.z);

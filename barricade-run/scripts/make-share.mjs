@@ -10,7 +10,7 @@ import { gzipSync } from "node:zlib";
 
 const ROOT = process.cwd();
 const OUT_DIR = join(ROOT, "barricade-run-share");
-const SKIP_DIRS = new Set(["node_modules", ".next", "out", ".git", "barricade-run-share", ".sync-backup", ".vercel", "playables", "crazygames"]);
+const SKIP_DIRS = new Set(["node_modules", ".next", "out", ".git", "barricade-run-share", ".sync-backup", ".vercel", "playables", "crazygames", "poki", "gamedistribution"]);
 const SKIP_FILES = [/\.tsbuildinfo$/, /^next-env\.d\.ts$/, /^\.env(?!\.example)/, /\.log$/];
 const BINARY = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff", ".woff2"]);
 /** Files from older versions to delete when updating. Add paths here when you remove or rename a file. */
@@ -257,8 +257,8 @@ writeFileSync(
   join(OUT_DIR, "HOW-TO-SETUP.md"),
   `# Barricade Arcade - set up or update on another laptop
 
-By Abhishek Pal. Eight games: Barricade Run (\`/run/\`), Barricade Drive (\`/drive/\`), City Rush (\`/city/\`), Station Chaiwala (\`/chai/\`),
-Drop Zone (\`/zone/\`), Rail Roko (\`/rail/\`), Slam Night (\`/dangal/\`) and Mumbai Local (\`/local/\`).
+By Abhishek Pal. Seven games: Barricade Run (\`/run/\`), Barricade Drive (\`/drive/\`), City Rush (\`/city/\`), Station Chaiwala (\`/chai/\`),
+Drop Zone (\`/zone/\`), Rail Dash (\`/rail/\`) and Rail Yatra (\`/local/\`). Slam Night (\`/dangal/\`) is switched off for now.
 
 Built ${built} UTC. Both scripts contain the whole project compressed, including \`package-lock.json\`,
 check every file after writing, and redraw the app icons locally.

@@ -25,7 +25,7 @@ import {
 } from "./constants";
 import { OBSTACLE, type Obstacle, type Pickup, type RailGame, type Spark } from "./engine";
 
-/** Rail Roko in 3D: a curving line through the countryside. Engine z is -z in the scene. */
+/** Rail Dash in 3D: a curving line through the countryside. Engine z is -z in the scene. */
 
 function inStation(d: number) {
   const start = Math.floor(d / STATION_EVERY) * STATION_EVERY + 60;
@@ -189,8 +189,8 @@ function stationBoard3d() {
     c.fillRect(0, 0, 360, 130);
     c.fillStyle = "#ffd60a";
     c.fillRect(5, 5, 350, 120);
-    centreText(c, "आंदोलन जं.", 180, 42, 38, "#111", 330);
-    centreText(c, "ANDOLAN JN.", 180, 92, 38, "#111", 330);
+    centreText(c, "आनंद नगर जं.", 180, 42, 38, "#111", 330);
+    centreText(c, "ANAND NAGAR JN.", 180, 92, 38, "#111", 330);
   });
   const b = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.15), new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide }));
   b.position.y = 2.5;
@@ -215,7 +215,7 @@ function trolley3d() {
       c.arc(x, y, 6, 0, Math.PI * 2);
       c.fill();
     }
-    centreText(c, "RAIL ROKO", 128, 66, 40, "#2a1c08", 220);
+    centreText(c, "RAIL DASH", 128, 66, 40, "#2a1c08", 220);
   });
   const yellow = mat("#e0a526", 0.55, 0.2);
   const backM = new THREE.MeshStandardMaterial({ map: back, roughness: 0.55 });

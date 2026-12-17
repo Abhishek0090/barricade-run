@@ -479,7 +479,7 @@ export class Crowd3D {
     }
     for (let i = bi; i < this.banners.length; i++) this.banners[i].visible = false;
 
-    // Leaked exam papers blowing across.
+    // Loose paper blowing across.
     let pi = 0;
     for (const p of crowd.papers) {
       if (p.z < 4 || p.z > 60) continue;
@@ -606,7 +606,7 @@ export function poseOfficer(o: THREE.Object3D, clock: number, running: boolean, 
   }
 }
 
-/** Blue detention bus (also used for police buses on the highway). */
+/** Blue police bus (also used on the highway). */
 export function bus3d(w = 2.3, h = 3.1, len = 11) {
   const g = new THREE.Group();
   const front = cachedTexture("bus-front", 256, 320, (c) => {

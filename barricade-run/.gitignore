@@ -50,3 +50,6 @@ next-env.d.ts
 /playables/
 # CrazyGames bundles (npm run crazygames)
 /crazygames/
+# Poki and GameDistribution bundles (npm run poki / npm run gamedistribution)
+/poki/
+/gamedistribution/

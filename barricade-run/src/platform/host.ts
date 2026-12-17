@@ -16,6 +16,17 @@
  * - ads through SDK.ad.requestAd("midgame" | "rewarded", { adStarted, adFinished, adError });
  * - happytime() on a moment of joy (a new best score).
  *
+ * Poki SDK v2 (sdk.poki.com):
+ * - await PokiSDK.init(); gameLoadingFinished() once loaded; gameplayStart / gameplayStop as on CrazyGames;
+ * - commercialBreak() at every natural break and before the first gameplayStart (Poki decides whether an ad
+ *   plays); rewardedBreak() resolves true when the reward should be given.
+ *
+ * GameDistribution HTML5 SDK (github.com/GameDistribution/GD-HTML5/wiki):
+ * - window.GD_OPTIONS { gameId, onEvent } set before main.min.js loads (scripts/build-playables.mjs);
+ * - SDK_GAME_PAUSE / SDK_GAME_START: pause and mute, then resume, around every ad;
+ * - gdsdk.showAd() for an interstitial from a click, gdsdk.showAd("rewarded") for a rewarded ad: the reward
+ *   only on SDK_REWARDED_WATCH_COMPLETE, never when the promise rejects. The SDK paces its own ads.
+ *
  * On the website every function here is a no-op or falls back to the browser.
  */
 
@@ -69,9 +80,29 @@ interface CgSdk {
   };
 }
 
+interface PokiSdk {
+  init(): Promise<void>;
+  gameLoadingFinished(): void;
+  gameplayStart(): void;
+  gameplayStop(): void;
+  commercialBreak(onStart?: () => void): Promise<void>;
+  rewardedBreak(onStart?: () => void): Promise<boolean>;
+}
+
+interface GdSdk {
+  showAd(type?: string): Promise<unknown> | void;
+  preloadAd?(type: string): Promise<unknown>;
+}
+
 declare global {
   var ytgame: YtGame | undefined;
   var CrazyGames: { SDK?: CgSdk } | undefined;
+  var PokiSDK: PokiSdk | undefined;
+  var gdsdk: GdSdk | undefined;
+  /** GameDistribution events, set up in the bundle's index.html before the SDK loads. */
+  var __gdEvent: ((name: string) => void) | undefined;
+  var __POKI_BUILD__: boolean | undefined;
+  var __GD_BUILD__: boolean | undefined;
   /** Set by the bundle entries (scripts/build-playables.mjs) before anything else runs. */
   var __PLAYABLES_BUILD__: boolean | undefined;
   var __CRAZYGAMES_BUILD__: boolean | undefined;
@@ -81,8 +112,35 @@ declare global {
 export const PLAYABLES_BUILD = typeof globalThis !== "undefined" && globalThis.__PLAYABLES_BUILD__ === true;
 /** True in the CrazyGames bundle. */
 export const CRAZYGAMES_BUILD = typeof globalThis !== "undefined" && globalThis.__CRAZYGAMES_BUILD__ === true;
+/** True in the Poki bundle. */
+export const POKI_BUILD = typeof globalThis !== "undefined" && globalThis.__POKI_BUILD__ === true;
+/** True in the GameDistribution bundle. */
+export const GD_BUILD = typeof globalThis !== "undefined" && globalThis.__GD_BUILD__ === true;
 /** Built for a games platform: no links out, no install prompt. */
-export const PLATFORM_BUILD = PLAYABLES_BUILD || CRAZYGAMES_BUILD;
+export const PLATFORM_BUILD = PLAYABLES_BUILD || CRAZYGAMES_BUILD || POKI_BUILD || GD_BUILD;
+
+/** The Poki SDK, once initialised. */
+let pokiReady = false;
+function poki(): PokiSdk | null {
+  return POKI_BUILD && pokiReady ? (globalThis.PokiSDK ?? null) : null;
+}
+
+/** The GameDistribution SDK, once its script has loaded (blocked by an ad blocker: never). */
+function gd(): GdSdk | null {
+  const g = GD_BUILD ? globalThis.gdsdk : undefined;
+  return g && typeof g.showAd === "function" ? g : null;
+}
+
+// GameDistribution tells us when its ads pause and resume the game, and when a rewarded ad was watched.
+const gdPauseListeners = new Set<(paused: boolean) => void>();
+let gdRewardWatched = false;
+if (GD_BUILD) {
+  globalThis.__gdEvent = (name: string) => {
+    if (name === "SDK_GAME_PAUSE") gdPauseListeners.forEach((l) => l(true));
+    else if (name === "SDK_GAME_START") gdPauseListeners.forEach((l) => l(false));
+    else if (name === "SDK_REWARDED_WATCH_COMPLETE") gdRewardWatched = true;
+  };
+}
 
 /** The YouTube SDK, only when actually running inside YouTube. */
 function yt(): YtGame | null {
@@ -120,6 +178,16 @@ export const saveLoaded: Promise<void> = (async () => {
       }
     } catch {
       // A failed or corrupt load starts a fresh save rather than crashing.
+    }
+  } else if (POKI_BUILD) {
+    const p = globalThis.PokiSDK;
+    if (p) {
+      try {
+        await Promise.race([p.init(), new Promise((r) => setTimeout(r, 5000))]);
+        pokiReady = true;
+      } catch {
+        // Poki SDK failed to start (ad blocker): play without ads.
+      }
     }
   } else if (CRAZYGAMES_BUILD) {
     const c = globalThis.CrazyGames?.SDK;
@@ -204,12 +272,18 @@ export function gameReady() {
   readySent = true;
   yt()?.game.gameReady();
   cg()?.game.loadingStop?.();
+  poki()?.gameLoadingFinished();
 }
 
 /** The player is (true) or is no longer (false) actively playing: menus, pauses and game over are false. */
 export function setGameplay(active: boolean) {
   if (active === playing) return;
   playing = active;
+  const p = poki();
+  if (p) {
+    if (active) p.gameplayStart();
+    else p.gameplayStop();
+  }
   const c = cg();
   if (!c) return;
   if (active) c.game.gameplayStart();
@@ -231,6 +305,16 @@ export function onHostPause(onPause: () => void, onResume: () => void): () => vo
     };
   }
   if (PLAYABLES_BUILD) return () => {};
+  if (GD_BUILD) {
+    const l = (paused: boolean) => (paused ? onPause() : onResume());
+    gdPauseListeners.add(l);
+    const onVis = () => (document.hidden ? onPause() : onResume());
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      gdPauseListeners.delete(l);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }
   const onVis = () => (document.hidden ? onPause() : onResume());
   document.addEventListener("visibilitychange", onVis);
   return () => document.removeEventListener("visibilitychange", onVis);
@@ -272,7 +356,70 @@ let gameOvers = 0;
 
 /** Whether this platform can show ads at all. */
 export function rewardedAdsAvailable() {
-  return !!yt()?.ads || !!cg();
+  return !!yt()?.ads || !!cg() || !!poki() || !!gd();
+}
+
+/** GameDistribution: an ad of the given kind; for rewarded, true only after SDK_REWARDED_WATCH_COMPLETE. */
+async function gdAd(type?: "rewarded"): Promise<boolean> {
+  const g = gd();
+  if (!g) return false;
+  gdRewardWatched = false;
+  try {
+    await g.showAd(type);
+  } catch {
+    // No ad or an error: never a reward.
+    return false;
+  }
+  return type === "rewarded" ? gdRewardWatched : true;
+}
+
+/**
+ * An ad break before play starts (pressing Play). Poki asks for a commercial break before the first
+ * gameplayStart; GameDistribution plays its pre-roll from showAd. Other platforms: nothing.
+ */
+export async function startBreak(): Promise<void> {
+  const p = poki();
+  if (p) {
+    try {
+      await p.commercialBreak();
+    } catch {
+      // No ad: carry on.
+    }
+    return;
+  }
+  if (gd()) await gdAd();
+}
+
+/**
+ * A natural break in play: a duty or a day is over and the player moves on. Poki and GameDistribution
+ * pace their own ads, so they are asked every time; YouTube and CrazyGames go through our own spacing.
+ */
+export async function breakAd(): Promise<void> {
+  const p = poki();
+  if (p) {
+    try {
+      await p.commercialBreak();
+    } catch {
+      // No ad: carry on.
+    }
+    return;
+  }
+  if (gd()) {
+    await gdAd();
+    return;
+  }
+  if (!rewardedAdsAvailable() || Date.now() - lastInterstitial < INTERSTITIAL_GAP_MS) return;
+  lastInterstitial = Date.now();
+  const ads = yt()?.ads;
+  if (ads) {
+    try {
+      await ads.requestInterstitialAd();
+    } catch {
+      // No fill: carry on.
+    }
+    return;
+  }
+  await cgAd("midgame");
 }
 
 function cgAd(type: "midgame" | "rewarded"): Promise<boolean> {
@@ -292,6 +439,15 @@ function cgAd(type: "midgame" | "rewarded"): Promise<boolean> {
 
 /** Shows a rewarded ad. Resolves true only if the player watched it to the end. */
 export async function showRewardedAd(rewardId: string): Promise<boolean> {
+  const p = poki();
+  if (p) {
+    try {
+      return await p.rewardedBreak();
+    } catch {
+      return false;
+    }
+  }
+  if (gd()) return gdAd("rewarded");
   const ads = yt()?.ads;
   if (ads) {
     try {
@@ -306,6 +462,10 @@ export async function showRewardedAd(rewardId: string): Promise<boolean> {
 /** Call on game over. Shows an interstitial now and then; resolves when it is done (or skipped). */
 export async function maybeShowInterstitial(): Promise<void> {
   gameOvers++;
+  if (poki() || gd()) {
+    await breakAd();
+    return;
+  }
   if (!rewardedAdsAvailable() || gameOvers < 2 || Date.now() - lastInterstitial < INTERSTITIAL_GAP_MS) return;
   lastInterstitial = Date.now();
   const ads = yt()?.ads;

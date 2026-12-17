@@ -2,17 +2,23 @@
   "name": "barricade-run",
   "version": "0.2.0",
   "private": true,
-  "description": "Barricade Arcade: eight 3D browser games (Run, Drive, City Rush, Drop Zone, Station Chaiwala, Rail Roko, Slam Night, Mumbai Local)",
+  "description": "Barricade Arcade: seven 3D browser games (Run, Drive, City Rush, Drop Zone, Station Chaiwala, Rail Roko, Mumbai Local)",
   "author": "Abhishek Pal",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "npx serve@latest out",
     "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/smoke-test.mjs",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build",
     "icons": "node scripts/generate-icons.mjs",
     "share": "node scripts/make-share.mjs",
     "playables": "node scripts/build-playables.mjs",
-    "crazygames": "node scripts/build-playables.mjs --platform crazygames"
+    "crazygames": "node scripts/build-playables.mjs --platform crazygames",
+    "poki": "node scripts/build-playables.mjs --platform poki",
+    "gamedistribution": "node scripts/build-playables.mjs --platform gamedistribution",
+    "portals": "node scripts/build-playables.mjs && node scripts/build-playables.mjs --platform crazygames && node scripts/build-playables.mjs --platform poki && node scripts/build-playables.mjs --platform gamedistribution"
   },
   "dependencies": {
     "next": "16.4.6",
@@ -29,5 +35,8 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "typescript": "^5"
+  },
+  "engines": {
+    "node": ">=20.9"
   }
 }

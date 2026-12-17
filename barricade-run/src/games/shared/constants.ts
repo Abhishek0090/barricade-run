@@ -11,58 +11,48 @@ export const INVULN_TIME = 2.5;
 export const FREE_LIFELINES = 1;
 export const MAX_LIFELINES = 3;
 
-/** Hand-held placards: English, Hinglish and Hindi slogans of the street protest. */
+/** Hand-held signs in the crowd: English, Hinglish and Hindi cheers. */
 export const PLACARDS = [
-  "STOP PAPER LEAK",
-  "RE-NEET NOW",
-  "JUSTICE FOR NEET STUDENTS",
-  "OUR FUTURE IS NOT FOR SALE",
-  "STOP VOTE CHORI",
-  "WHERE IS MY VOTE?",
-  "SAVE DEMOCRACY",
-  "NO MORE DHANDLI",
-  "END CORRUPTION",
-  "EVERY VOTE COUNTS",
-  "VOTE CHORI BAND KARO",
-  "NEET PHIR SE KARAO",
-  "DHANDLI NAHI CHALEGI",
-  "HUMEIN JAWAB CHAHIYE",
-  "पेपर लीक बंद करो",
-  "वोट चोरी बंद करो",
-  "भ्रष्टाचार बंद करो",
-  "छात्रों को न्याय दो",
-  "धांधली नहीं चलेगी",
+  "GO GO GO!",
+  "RUN FASTER!",
+  "YOU GOT THIS",
+  "NEW HIGH SCORE?",
+  "GAME ON",
+  "LEVEL UP!",
+  "PLAYER ONE",
+  "DON'T STOP",
+  "CHAMPION",
+  "ONE MORE RUN",
+  "CHAK DE!",
+  "BHAAG BHAI BHAAG",
+  "JEETEGA BHAI JEETEGA",
+  "SHABASH!",
+  "दौड़ो!",
+  "शाबाश!",
+  "चक दे!",
+  "जीतेगा भाई जीतेगा",
+  "रुकना मत",
 ];
 
-/** Cloth banners carried across the sidewalk by two marchers. */
+/** Cloth banners carried across the sidewalk by two people in the crowd. */
 export const BANNERS = [
-  "NEET PAPER LEAK: RE-EXAM NOW",
-  "STOP VOTE CHORI • SAVE DEMOCRACY",
-  "STUDENTS AGAINST CORRUPTION",
-  "छात्र एकता ज़िंदाबाद",
-  "वोट चोरी बंद करो",
-  "OUR VOTE, OUR RIGHT",
-  "PAPER LEAK = BETRAYAL OF STUDENTS",
+  "CITY RUN • FINISH LINE AHEAD",
+  "WELCOME TO THE GAME ZONE",
+  "GAME ON • LEVEL UP",
+  "चलो दौड़ें",
+  "RUN • JUMP • SLIDE",
+  "BARRICADE ARCADE FAN CLUB",
+  "BEAT YOUR HIGH SCORE",
 ];
 
 /** Hoardings on the buildings: [header, headline]. */
 export const BILLBOARDS: [string, string][] = [
-  ["BREAKING", "NEET PAPER LEAKED"],
-  ["ASK THEM", "WHO STOLE MY VOTE?"],
-  ["BREAKING", "RE-NEET NOW, SAY STUDENTS"],
-  ["आज की ख़बर", "पेपर लीक पर हंगामा"],
-  ["BREAKING", "VOTE CHORI ALLEGED"],
-  ["DEMAND", "CORRUPTION-FREE EXAMS"],
-];
-
-export const HEADLINES = [
-  "Students march against the NEET paper leak",
-  'Aspirants demand "Re-NEET now"',
-  "Protesters allege vote chori and dhandli in the elections",
-  "Thousands on the streets demanding answers on corruption",
-  "Police put up barricades across the city",
-  "Chakka jam: traffic stuck as the march reaches the highway",
-  "Rail roko: protesters stop trains at the junction",
+  ["NOW PLAYING", "CITY RUSH"],
+  ["GAME ZONE", "PLAY • WIN • REPEAT"],
+  ["WEEKEND CUP", "BEAT THE HIGH SCORE"],
+  ["आज का ऑफर", "समोसा 2 का 1"],
+  ["NEW", "NITRO COLA"],
+  ["OPEN 24x7", "CHAI • VADA PAV"],
 ];
 
 export const FONT = 'system-ui, "Segoe UI", "Nirmala UI", "Noto Sans Devanagari", "Kohinoor Devanagari", sans-serif';

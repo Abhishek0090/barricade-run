@@ -7,7 +7,7 @@ import { barricade3d, blink, bus3d, coin3d, createWorld, Crowd3D, heart3d, HERO_
 import { CAM_BACK, CAM_BACK_PORTRAIT, CAM_H, CAR_HALF_W, CAR_LEN, LANE_COUNT, LANE_W, laneX, ROAD_HALF, VIEW_DIST } from "./constants";
 import { type Debris, type DriveGame, type Obstacle, type Pickup, VEHICLE } from "./engine";
 
-/** Barricade Drive in 3D: a night highway through the chakka jam. Engine z is -z in the scene. */
+/** Barricade Drive in 3D: a jammed night highway. Engine z is -z in the scene. */
 
 const RAIL_X = ROAD_HALF + 1.4;
 
@@ -182,9 +182,9 @@ function gantry3d(k: number) {
   for (const side of [-1, 1]) mesh(new THREE.BoxGeometry(0.3, 7.4, 0.3), steel, g, side * (RAIL_X + 0.2), 3.7, 0);
   mesh(new THREE.BoxGeometry((RAIL_X + 0.2) * 2, 0.4, 0.3), steel, g, 0, 7.2, 0);
   const signs: [string, string][] = [
-    ["ANDOLAN MARG", "CITY CENTRE  ↑"],
-    ["RE-NEET ROAD", "EXAM BHAWAN  →"],
-    ["लोकतंत्र मार्ग", "DEMOCRACY CHOWK  ↑"],
+    ["MAIN ROAD", "CITY CENTRE  ↑"],
+    ["RING ROAD", "AIRPORT  →"],
+    ["स्टेशन मार्ग", "STATION CHOWK  ↑"],
   ];
   const pair = signs[Math.abs(k) % signs.length];
   pair.forEach((line, i) => {
@@ -203,7 +203,7 @@ function gantry3d(k: number) {
   return g;
 }
 
-const ADS = ["STOP VOTE CHORI", "RE-NEET NOW", "NO MORE DHANDLI", "वोट चोरी बंद करो", "SAVE DEMOCRACY", "पेपर लीक बंद करो"];
+const ADS = ["GAME ZONE", "NITRO COLA", "LEVEL UP", "गेम ज़ोन", "HIGH SCORE CUP", "चाय 10 ₹"];
 
 function ad3d(k: number) {
   const g = new THREE.Group();
